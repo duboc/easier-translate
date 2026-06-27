@@ -1,9 +1,9 @@
 import { apiGet, apiPost } from './apiClient';
-import { HistoryItem, LiveModelChoice, TranslateResponse } from '../types';
+import { HistoryItem, LiveModelChoice, TargetLang, TranslateResponse } from '../types';
 
 // Snapshot capture → adaptive translation, persisted server-side.
-export async function translateCapture(imageBase64: string): Promise<TranslateResponse> {
-  return apiPost<TranslateResponse>('/api/translate', { imageBase64 });
+export async function translateCapture(imageBase64: string, targetLang: TargetLang): Promise<TranslateResponse> {
+  return apiPost<TranslateResponse>('/api/translate', { imageBase64, targetLang });
 }
 
 export async function loadHistory(limit = 50): Promise<HistoryItem[]> {

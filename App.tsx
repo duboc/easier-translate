@@ -6,7 +6,7 @@ import { HistoryDrawer } from './components/HistoryDrawer';
 import { ConversationPanel } from './components/ConversationPanel';
 import { loadHistory, loadLiveModels, translateCapture } from './services/translateService';
 import { videoToDataUrl, stripDataUrl, fileToDataUrl, downscaleDataUrl } from './utils/image';
-import { HistoryItem, LiveModelChoice, TranslationResult } from './types';
+import { HistoryItem, LANG_LABELS, LiveModelChoice, TargetLang, TranslationResult } from './types';
 
 const CAPTURE_MAX_EDGE = 1024;
 const CAPTURE_QUALITY = 0.7;
@@ -30,12 +30,17 @@ const App: React.FC = () => {
   const [liveModel, setLiveModel] = useState<LiveModelChoice>(FALLBACK_LIVE_MODEL);
   const [conversationOpen, setConversationOpen] = useState(false);
 
+  const [targetLang, setTargetLang] = useState<TargetLang>(() => (localStorage.getItem('et_targetLang') === 'en' ? 'en' : 'pt'));
+  const [showSettings, setShowSettings] = useState(false);
+
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     loadLiveModels().then((models) => { if (models[0]) setLiveModel(models[0]); }).catch(() => {});
     loadHistory().then(setHistory).catch(() => {});
   }, []);
+
+  useEffect(() => { localStorage.setItem('et_targetLang', targetLang); }, [targetLang]);
 
   const captureFrame = useCallback((): string | null => {
     if (!videoRef.current) return null;
@@ -49,7 +54,7 @@ const App: React.FC = () => {
     setFrozenImage(dataUrl);
     setIsAnalyzing(true);
     try {
-      const resp = await translateCapture(stripDataUrl(dataUrl));
+      const resp = await translateCapture(stripDataUrl(dataUrl), targetLang);
       setResult(resp.result);
       setHistory((prev) => [{ id: resp.id, result: resp.result, imageUrl: resp.imageUrl }, ...prev]);
     } catch (err: any) {
@@ -58,7 +63,7 @@ const App: React.FC = () => {
     } finally {
       setIsAnalyzing(false);
     }
-  }, []);
+  }, [targetLang]);
 
   const handleScan = useCallback(async () => {
     if (isAnalyzing) return;
@@ -122,8 +127,42 @@ const App: React.FC = () => {
           <span className="text-xs font-serif text-[var(--text)] tracking-wide">Easier Translate</span>
         </div>
 
-        <div className="w-11" />
+        <button
+          onClick={() => setShowSettings((v) => !v)}
+          aria-label="Settings"
+          className="p-3 rounded-full warm-glass text-secondary hover:text-primary hover:border-primary/30 transition-all active:scale-95 pointer-events-auto"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </button>
       </div>
+
+      {/* Settings: target language toggle */}
+      {showSettings && (
+        <div className="absolute inset-0 z-40" onClick={() => setShowSettings(false)}>
+          <div className="absolute inset-0 bg-black/30" />
+          <div
+            className="absolute top-20 right-4 w-60 warm-glass rounded-2xl p-3 shadow-2xl animate-fade-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-[10px] font-mono text-secondary uppercase tracking-widest mb-2 px-1">Translate &amp; learn in</p>
+            <div className="flex gap-2">
+              {(['pt', 'en'] as const).map((l) => (
+                <button
+                  key={l}
+                  onClick={() => { setTargetLang(l); setShowSettings(false); }}
+                  className={`flex-1 py-2 rounded-full text-xs font-medium transition-all
+                    ${targetLang === l ? 'bg-primary text-onPrimary' : 'bg-[var(--surface-variant)] text-secondary hover:text-[var(--text)]'}`}
+                >
+                  {LANG_LABELS[l]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Capture reticle + shutter */}
       {!result && (
@@ -165,7 +204,7 @@ const App: React.FC = () => {
 
       {/* Conversation about the captured text */}
       {conversationOpen && result && (
-        <ConversationPanel result={result} liveModel={liveModel} onClose={() => setConversationOpen(false)} />
+        <ConversationPanel result={result} liveModel={liveModel} targetLang={targetLang} onClose={() => setConversationOpen(false)} />
       )}
     </div>
   );

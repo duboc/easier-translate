@@ -38,7 +38,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({ result, onClose, onAsk }
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
           <span className="text-[10px] font-mono text-primary uppercase tracking-widest">
-            {FORMAT_LABEL[result.format]} · 日本語 → EN
+            {FORMAT_LABEL[result.format]} · 日本語 → {result.targetLang.toUpperCase()}
           </span>
           {result.title && (
             <h2 className="font-serif text-lg text-[var(--text)] leading-tight truncate mt-0.5">{result.title}</h2>

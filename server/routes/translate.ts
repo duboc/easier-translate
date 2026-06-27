@@ -8,21 +8,27 @@ import { log } from '../utils/logger';
 
 const router = Router();
 
-const SYSTEM_INSTRUCTION = `You are an expert Japanese→English translator for a camera-overlay app. The user photographs Japanese text (signs, menus, forms, schedules, documents, labels).
+const LANG_NAMES: Record<string, string> = { pt: 'Portuguese', en: 'English' };
 
-Read ALL Japanese text in the image and translate it into natural English. Then choose the SINGLE best presentation format and return strict JSON matching the provided schema:
-- "list": menus or any itemized content. Each item has the original Japanese ("original") and its English ("translation").
+function buildSystemInstruction(target: 'pt' | 'en'): string {
+  const name = LANG_NAMES[target];
+  return `You are an expert Japanese→${name} translator for a camera-overlay app. The user photographs Japanese text (signs, menus, forms, schedules, documents, labels).
+
+Read ALL Japanese text in the image and translate it into natural ${name}. Then choose the SINGLE best presentation format and return strict JSON matching the provided schema:
+- "list": menus or any itemized content. Each item has the original Japanese ("original") and its ${name} ("translation").
 - "table": schedules, timetables, grids, or price tables. Provide "headers" and "rows" (rows are arrays of cell strings aligned to headers).
-- "keyvalue": forms, labels, or "field: value" style signs. Provide "pairs" of {key, value} in English.
+- "keyvalue": forms, labels, or "field: value" style signs. Provide "pairs" of {key, value} in ${name}.
 - "text": sentences, paragraphs, or a single short sign. Provide "text".
 
 Rules:
 - Fill ONLY the fields for the chosen format.
-- Always set "format", "sourceLang" = "ja", and "targetLang" = "en".
-- Optionally set a short "title" describing what was translated (e.g. "Restaurant menu", "Train schedule").
+- Always set "format", "sourceLang" = "ja", and "targetLang" = "${target}".
+- Provide every translated string value in ${name}. JSON keys stay in English.
+- Optionally set a short "title" (in ${name}) describing what was translated (e.g. "Menu", "Train schedule").
 - Use "notes" ONLY for essential cultural/contextual clarification; otherwise omit it.
 - Keep translations concise and faithful.
-- If there is no Japanese text, use format "text" with a short note that nothing translatable was found.`;
+- If there is no Japanese text, use format "text" with a short note (in ${name}) that nothing translatable was found.`;
+}
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -105,11 +111,13 @@ async function callVertexAI(url: string, token: string, body: Record<string, any
 // POST /api/translate — { imageBase64 } → adaptive translation, persisted to Firestore + GCS
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { imageBase64 } = req.body as { imageBase64?: string };
+    const { imageBase64, targetLang } = req.body as { imageBase64?: string; targetLang?: string };
     if (!imageBase64) {
       res.status(400).json({ error: 'Missing imageBase64' });
       return;
     }
+    const target: 'pt' | 'en' = targetLang === 'en' ? 'en' : 'pt';
+    const langName = LANG_NAMES[target];
 
     const vertexBody = {
       contents: [
@@ -117,11 +125,11 @@ router.post('/', async (req: Request, res: Response) => {
           role: 'user',
           parts: [
             { inlineData: { mimeType: 'image/jpeg', data: imageBase64 } },
-            { text: 'Translate the Japanese in this image to English and return JSON per the schema.' },
+            { text: `Translate the Japanese in this image to ${langName} and return JSON per the schema.` },
           ],
         },
       ],
-      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      systemInstruction: { parts: [{ text: buildSystemInstruction(target) }] },
       generationConfig: {
         responseMimeType: 'application/json',
         responseSchema: RESPONSE_SCHEMA,
@@ -152,11 +160,11 @@ router.post('/', async (req: Request, res: Response) => {
       return;
     }
 
-    // Normalize defaults
+    // Normalize: force source/target to the authoritative values
     const translation = {
-      sourceLang: 'ja',
-      targetLang: 'en',
       ...parsed,
+      sourceLang: 'ja',
+      targetLang: target,
     };
 
     const id = uuidv4();

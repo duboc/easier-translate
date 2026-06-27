@@ -1,10 +1,15 @@
-export type AppMode = 'capture' | 'live';
+export type TargetLang = 'pt' | 'en';
+
+export const LANG_LABELS: Record<TargetLang, string> = {
+  pt: 'Português',
+  en: 'English',
+};
 
 export type TranslationFormat = 'table' | 'list' | 'keyvalue' | 'text';
 
 interface BaseResult {
   sourceLang: 'ja';
-  targetLang: 'en';
+  targetLang: TargetLang;
   title?: string;
   notes?: string;
 }

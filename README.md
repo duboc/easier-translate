@@ -2,8 +2,8 @@
 
 A blazingly fast, Google-Translate-style **camera overlay** that translates **Japanese → English**.
 
-- **Capture** (tap the shutter): a frame is sent to `gemini-3.1-flash-lite`, which returns an **adaptively formatted** translation — a table, a list, key/value pairs, or plain text, chosen to fit the content. The capture + result are saved to Firestore and the image to a GCS bucket (no sign-in).
-- **Ask about this** (after a capture): open a **live voice + text conversation** about the detected text — ask what it means, the grammar, pronunciation, or how to reply. Powered by **Gemini Live** (`gemini-3.1-flash-live-preview-04-2026`, us-central1, native audio); you can talk via mic or type, and answers are spoken aloud and shown as text (transcribed).
+- **Capture** (tap the shutter): a frame is sent to `gemini-3.1-flash-lite`, which returns an **adaptively formatted** translation — a table, a list, key/value pairs, or plain text, chosen to fit the content. The capture + result are saved to Firestore and the image to a GCS bucket (no sign-in). Target language defaults to **Portuguese**, switchable to **English** from the settings (gear) menu.
+- **Ask about this** (after a capture): open a **live voice + text conversation** that acts as a **Japanese language tutor** — it explains meaning, grammar, and pronunciation (romaji), breaks the text down word by word, and can build a practical dialogue for you to practice. Powered by **Gemini Live** (`gemini-3.1-flash-live-preview-04-2026`, us-central1, native audio); talk via mic or type, and answers are spoken aloud and shown as text. The tutor replies in your chosen language (Portuguese/English).
 
 ## Architecture
 

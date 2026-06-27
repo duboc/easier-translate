@@ -1,19 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChatMessage, LiveModelChoice, TranslationResult } from '../types';
+import { ChatMessage, LiveModelChoice, TargetLang, TranslationResult } from '../types';
 import { useConversation } from '../hooks/useConversation';
 
 interface ConversationPanelProps {
   result: TranslationResult;
   liveModel: LiveModelChoice | null;
+  targetLang: TargetLang;
   onClose: () => void;
 }
 
-const SUGGESTIONS = [
-  'Explain the grammar',
-  'How do I pronounce this?',
-  'Break down each word',
-  'How would I reply politely?',
-];
+const LANG_NAMES: Record<TargetLang, string> = { pt: 'Portuguese', en: 'English' };
+
+const SUGGESTIONS: Record<TargetLang, string[]> = {
+  pt: [
+    'Explique a gramática',
+    'Como se pronuncia?',
+    'Ensine palavra por palavra',
+    'Monte um diálogo para eu praticar',
+  ],
+  en: [
+    'Explain the grammar',
+    'How do I pronounce this?',
+    'Teach me word by word',
+    'Build a dialogue to practice',
+  ],
+};
 
 function describeResult(r: TranslationResult): string {
   const lines: string[] = [];
@@ -39,15 +50,21 @@ function describeResult(r: TranslationResult): string {
   return lines.join('\n');
 }
 
-function buildSystemInstruction(r: TranslationResult): string {
-  return `You are a warm, concise Japanese↔English language companion. The user just photographed some Japanese text and translated it. Here is what was captured:
+function buildSystemInstruction(r: TranslationResult, targetLang: TargetLang): string {
+  const name = LANG_NAMES[targetLang];
+  return `You are a warm, encouraging Japanese language tutor. Reply ONLY in ${name}. The user photographed some Japanese text and translated it; here is what was captured:
 
 ${describeResult(r)}
 
-Help them understand and use this content: explain meaning, grammar, and nuance; give pronunciation with romaji; clarify politeness/register; and suggest how to respond. Answer in English (you may include Japanese with romaji). Keep replies short and natural — you are speaking aloud. If the user asks something unrelated to the captured text, help anyway.`;
+Your goal is to help them LEARN Japanese from this real-world example:
+- Explain what it means and its nuance and politeness level (register).
+- Break it down word by word with readings in romaji (and kana when helpful).
+- Point out the useful grammar patterns and vocabulary.
+- When useful, build a short, practical dialogue in Japanese they could actually use in this situation — give each line in Japanese, then romaji, then ${name} — and invite them to practice it with you, correcting them gently.
+Keep responses short and conversational, as if speaking aloud. Always answer in ${name} (Japanese examples excepted), and stay encouraging.`;
 }
 
-export const ConversationPanel: React.FC<ConversationPanelProps> = ({ result, liveModel, onClose }) => {
+export const ConversationPanel: React.FC<ConversationPanelProps> = ({ result, liveModel, targetLang, onClose }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,7 +95,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({ result, li
   useEffect(() => {
     if (startedRef.current || !liveModel) return;
     startedRef.current = true;
-    connect(buildSystemInstruction(result), liveModel);
+    connect(buildSystemInstruction(result, targetLang), liveModel);
     return () => disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -148,7 +165,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({ result, li
 
       {/* Suggestions */}
       <div className="px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar bg-[var(--surface)] border-t border-white/[0.06] shrink-0">
-        {SUGGESTIONS.map((s) => (
+        {SUGGESTIONS[targetLang].map((s) => (
           <button
             key={s}
             onClick={() => send(s)}
