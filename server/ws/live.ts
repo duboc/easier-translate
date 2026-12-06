@@ -4,8 +4,17 @@ import { config } from '../config';
 import { getAccessToken, getLiveWebSocketUrl, resolveModelPath } from '../services/vertexai';
 import { log } from '../utils/logger';
 
-// Live connection lifetime is ~10 min; close a little before that.
-const SESSION_TIMEOUT_MS = 9 * 60 * 1000;
+// Session resumption keeps long chats alive, but cap single WS lifetime safely.
+const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
+const HEARTBEAT_INTERVAL_MS = 30 * 1000;
+const MAX_PENDING_MESSAGES = 64;
+
+function toSafeCloseCode(code: number): number {
+  if (code >= 1000 && code <= 4999 && ![1004, 1005, 1006, 1015].includes(code)) {
+    return code;
+  }
+  return 1001;
+}
 
 export function attachWebSocketServer(server: http.Server) {
   const wss = new WebSocketServer({ server, path: '/ws/live' });
@@ -13,7 +22,10 @@ export function attachWebSocketServer(server: http.Server) {
   wss.on('connection', (browserWs: WebSocket) => {
     let upstreamWs: WebSocket | null = null;
     let sessionTimer: NodeJS.Timeout | null = null;
+    let heartbeatTimer: NodeJS.Timeout | null = null;
+    let isAlive = true;
     let isFirstMessage = true;
+    const pendingToUpstream: string[] = [];
     const sessionStart = Date.now();
 
     const cleanup = () => {
@@ -21,6 +33,11 @@ export function attachWebSocketServer(server: http.Server) {
         clearTimeout(sessionTimer);
         sessionTimer = null;
       }
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      pendingToUpstream.length = 0;
       if (upstreamWs) {
         if (upstreamWs.readyState === WebSocket.OPEN || upstreamWs.readyState === WebSocket.CONNECTING) {
           upstreamWs.close();
@@ -29,9 +46,28 @@ export function attachWebSocketServer(server: http.Server) {
       }
     };
 
+    browserWs.on('pong', () => {
+      isAlive = true;
+    });
+
+    heartbeatTimer = setInterval(() => {
+      if (!isAlive) {
+        log.warn('ws', 'Client heartbeat timed out, terminating');
+        browserWs.terminate();
+        cleanup();
+        return;
+      }
+      isAlive = false;
+      if (browserWs.readyState === WebSocket.OPEN) {
+        browserWs.ping();
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
     sessionTimer = setTimeout(() => {
       log.warn('ws', 'Session timeout reached, closing');
-      browserWs.close(1000, 'Session timeout');
+      if (browserWs.readyState === WebSocket.OPEN) {
+        browserWs.close(1000, 'Session timeout');
+      }
       cleanup();
     }, SESSION_TIMEOUT_MS);
 
@@ -49,8 +85,8 @@ export function attachWebSocketServer(server: http.Server) {
           return;
         }
 
-        // Read region hint + model from the browser's setup, inject the full
-        // model resource path, then strip the custom `region` field before forwarding.
+        // Read region hint + model from browser setup, inject full Vertex resource path,
+        // then strip the custom `region` field before forwarding.
         const region = setupMsg.setup?.region || config.vertex.live[0].region;
         const requestedModel = setupMsg.setup?.model || config.vertex.live[0].model;
 
@@ -65,12 +101,21 @@ export function attachWebSocketServer(server: http.Server) {
           const serviceUrl = getLiveWebSocketUrl(region);
           const wsUrl = `${serviceUrl}?access_token=${encodeURIComponent(token)}`;
 
-          log.info('ws', '→ Live session starting', { model: requestedModel, region });
+          log.info('ws', '→ Live session starting', {
+            model: requestedModel,
+            region,
+            resumed: Boolean(setupMsg.setup?.session_resumption?.handle),
+          });
 
           upstreamWs = new WebSocket(wsUrl);
 
           upstreamWs.on('open', () => {
-            upstreamWs!.send(modifiedMessage);
+            if (!upstreamWs || upstreamWs.readyState !== WebSocket.OPEN) return;
+            upstreamWs.send(modifiedMessage);
+            while (pendingToUpstream.length > 0 && upstreamWs.readyState === WebSocket.OPEN) {
+              const queued = pendingToUpstream.shift()!;
+              upstreamWs.send(queued);
+            }
           });
 
           upstreamWs.on('message', (upstreamData: WebSocket.Data) => {
@@ -81,9 +126,10 @@ export function attachWebSocketServer(server: http.Server) {
 
           upstreamWs.on('close', (code: number, reason: Buffer) => {
             const duration = Math.round((Date.now() - sessionStart) / 1000);
-            log.info('ws', `← Live session closed after ${duration}s`, { code, reason: reason.toString() });
+            const reasonStr = reason.toString().slice(0, 120);
+            log.info('ws', `← Live session closed after ${duration}s`, { code, reason: reasonStr });
             if (browserWs.readyState === WebSocket.OPEN) {
-              browserWs.close(1001, reason.toString() || 'Upstream closed');
+              browserWs.close(toSafeCloseCode(code), reasonStr || 'Upstream closed');
             }
             cleanup();
           });
@@ -97,15 +143,19 @@ export function attachWebSocketServer(server: http.Server) {
           });
         } catch (err: any) {
           log.error('ws', `Failed to connect to Vertex AI: ${err.message}`);
-          browserWs.close(1008, 'Authentication failed');
+          if (browserWs.readyState === WebSocket.OPEN) {
+            browserWs.close(1008, 'Authentication failed');
+          }
           cleanup();
         }
         return;
       }
 
-      // Subsequent messages (frames, text nudges): forward to Vertex AI.
+      // Forward subsequent messages; buffer briefly if upstream is still handshaking.
       if (upstreamWs && upstreamWs.readyState === WebSocket.OPEN) {
         upstreamWs.send(message);
+      } else if (pendingToUpstream.length < MAX_PENDING_MESSAGES) {
+        pendingToUpstream.push(message);
       }
     });
 

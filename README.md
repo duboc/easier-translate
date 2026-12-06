@@ -1,33 +1,30 @@
 # Easier Translate
 
-A blazingly fast, Google-Translate-style **camera overlay** that translates **Japanese → English**.
+A camera-overlay Japanese translator and visual Japanese tutor (Portuguese default, English toggle).
 
-- **Capture** (tap the shutter): a frame is sent to `gemini-3.1-flash-lite`, which returns an **adaptively formatted** translation — a table, a list, key/value pairs, or plain text, chosen to fit the content. The capture + result are saved to Firestore and the image to a GCS bucket (no sign-in). Target language defaults to **Portuguese**, switchable to **English** from the settings (gear) menu.
-- **Ask about this** (after a capture): open a **live voice + text conversation** that acts as a **Japanese language tutor** — it explains meaning, grammar, and pronunciation (romaji), breaks the text down word by word, and can build a practical dialogue for you to practice. Powered by **Gemini Live** (`gemini-3.1-flash-live-preview-04-2026`, us-central1, native audio); talk via mic or type, and answers are spoken aloud and shown as text. The tutor replies in your chosen language (Portuguese/English).
+- **Capture** (tap the shutter or upload): sends a frame to `gemini-3.8-flash` (or fast mode `gemini-3.5-flash-lite`), returning an adaptively formatted translation (`table`, `list`, `keyvalue`, or `text`), original Japanese with romaji, and normalized bounding boxes (`regions`) for key text and kanji. Captures are saved in parallel to Firestore and GCS.
+- **Visual Japanese Tutor** (after a capture): opens a shared visual stage plus live voice and text chat powered by **Gemini 3.8 Live** (`gemini-3.8-live`, `us-central1`, native audio). The tutor receives the captured photo directly, calls `highlight_region` to crop and show inline kanji/image cutouts inside the chat while highlighting the photo, and calls `show_photo` to bring the full picture back into context. Users can also tap highlighted regions on the photo, replay Japanese pronunciation via `gemini-3.8-flash-lite-tts` (`/api/tts`), or send follow-up photos mid-conversation.
 
 ## Architecture
 
 ```
-Browser (Vite + React 19)
-  │  POST /api/translate        ─► Express ─► Vertex AI generateContent (flash-lite)  ─► Firestore + GCS
-  │  GET  /api/translations     ─► Express ─► Firestore
-  │  GET  /api/images/captures/*─► Express ─► GCS (streamed/proxied, no signed URLs)
-  └─ WS   /ws/live              ─► Express ─► Vertex AI BidiGenerateContent (Gemini Live conversation)
+Browser (Vite + React 19 + Tailwind CSS v4 + AudioWorklet)
+  │  POST /api/translate         ─► Express ─► Vertex AI generateContent (3.8-flash / 3.5-flash-lite) ─► Firestore + GCS
+  │  GET/PATCH/DELETE /api/translations ─► Express ─► Firestore (+ GCS cleanup)
+  │  GET  /api/images/captures/* ─► Express ─► GCS (direct stream, immutable cache)
+  │  POST /api/tts               ─► Express ─► Vertex AI generateContent (3.8-flash-lite-tts)
+  └─ WS   /ws/live               ─► Express ─► Vertex AI BidiGenerateContent (gemini-3.8-live + visual tools)
 ```
 
-Authentication to Google Cloud uses **Application Default Credentials** — no API keys in the browser. The Live WebSocket access token is minted server-side and the connection is proxied.
+Authentication to Google Cloud uses Application Default Credentials (no API keys in the browser). The Live WebSocket token is minted server-side and proxied.
 
 ## Setup
 
 1. `npm install`
 2. `gcloud auth application-default login`
-3. `cp .env.example .env` and fill in `GOOGLE_CLOUD_PROJECT` and `GCS_BUCKET` (the bucket and Firestore database must already exist).
-4. `npm run dev` — Express on `:3001`, Vite on `:3000`. Open http://localhost:3000
+3. `cp .env.example .env` and fill in `GOOGLE_CLOUD_PROJECT` and `GCS_BUCKET`.
+4. `npm run dev` (Express on `:3001`, Vite on `:3000`). Open http://localhost:3000
 
 ## Production
 
-`npm run build` then `npm run start` (serves the built SPA from `dist/` and the API/WS on `PORT`).
-
-## Configuration
-
-All models and regions are env-configurable — see `.env.example`.
+`npm run build` then `npm run start` (serves the built SPA from `dist/` and the API/WS on `PORT`). Deploy to Cloud Run + IAP with `./deploy.sh`.

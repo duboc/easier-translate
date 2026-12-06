@@ -1,4 +1,5 @@
 export type TargetLang = 'pt' | 'en';
+export type CaptureSpeed = 'accurate' | 'fast';
 
 export const LANG_LABELS: Record<TargetLang, string> = {
   pt: 'Português',
@@ -7,11 +8,22 @@ export const LANG_LABELS: Record<TargetLang, string> = {
 
 export type TranslationFormat = 'table' | 'list' | 'keyvalue' | 'text';
 
+export interface DetectedRegion {
+  id: string;
+  japanese: string;
+  reading?: string;
+  translation: string;
+  /** Normalized [ymin, xmin, ymax, xmax] on a 0-1000 grid */
+  box_2d: [number, number, number, number];
+}
+
 interface BaseResult {
   sourceLang: 'ja';
   targetLang: TargetLang;
   title?: string;
   notes?: string;
+  rawJapanese?: string;
+  regions?: DetectedRegion[];
 }
 
 export interface TableResult extends BaseResult {
@@ -21,17 +33,19 @@ export interface TableResult extends BaseResult {
 
 export interface ListResult extends BaseResult {
   format: 'list';
-  items: { original?: string; translation: string }[];
+  items: { original?: string; reading?: string; translation: string }[];
 }
 
 export interface KeyValueResult extends BaseResult {
   format: 'keyvalue';
-  pairs: { key: string; value: string }[];
+  pairs: { key: string; value: string; original?: string; reading?: string }[];
 }
 
 export interface TextResult extends BaseResult {
   format: 'text';
   text: string;
+  original?: string;
+  reading?: string;
 }
 
 export type TranslationResult = TableResult | ListResult | KeyValueResult | TextResult;
@@ -41,6 +55,7 @@ export interface TranslateResponse {
   result: TranslationResult;
   imageUrl: string;
   createdAt?: number | null;
+  starred?: boolean;
 }
 
 export interface HistoryItem {
@@ -48,6 +63,7 @@ export interface HistoryItem {
   result: TranslationResult;
   imageUrl: string;
   createdAt?: number | null;
+  starred?: boolean;
 }
 
 export interface LiveModelChoice {
@@ -56,9 +72,40 @@ export interface LiveModelChoice {
   region: string;
 }
 
+export interface ChatVisual {
+  id: string;
+  kind: 'cutout' | 'photo';
+  box_2d?: [number, number, number, number];
+  croppedDataUrl?: string;
+  photoUrl?: string;
+  japanese?: string;
+  reading?: string;
+  meaning?: string;
+  caption?: string;
+}
+
+export interface SpotlightRegion {
+  id: string;
+  box_2d: [number, number, number, number];
+  japanese: string;
+  reading?: string;
+  meaning: string;
+  source: 'tutor' | 'user';
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'model';
   text: string;
   streaming?: boolean;
+  visual?: ChatVisual;
 }
+
+export type TutorVoice = 'Sulafat' | 'Aoede' | 'Kore' | 'Puck';
+
+export const TUTOR_VOICES: { id: TutorVoice; label: string }[] = [
+  { id: 'Sulafat', label: 'Sulafat (Warm)' },
+  { id: 'Aoede', label: 'Aoede (Breezy)' },
+  { id: 'Kore', label: 'Kore (Firm)' },
+  { id: 'Puck', label: 'Puck (Upbeat)' },
+];

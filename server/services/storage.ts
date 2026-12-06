@@ -25,29 +25,61 @@ export async function uploadBuffer(
   const file = bucket.file(destination);
 
   await file.save(buffer, {
-    metadata: { contentType },
+    metadata: {
+      contentType,
+      cacheControl: 'private, max-age=31536000, immutable',
+    },
     resumable: false,
   });
 
   return destination;
 }
 
-// Stream a file from GCS to an HTTP response (works with any ADC credential — no signed URLs).
-export async function streamToResponse(
-  path: string,
+export async function downloadBuffer(objectPath: string): Promise<Buffer> {
+  const file = getBucket().file(objectPath);
+  const [buf] = await file.download();
+  return buf;
+}
+
+export async function deleteFile(objectPath: string): Promise<void> {
+  const file = getBucket().file(objectPath);
+  await file.delete({ ignoreNotFound: true });
+}
+
+// Stream directly from GCS without extra exists()/getMetadata() round-trips.
+export function streamToResponse(
+  objectPath: string,
   res: import('express').Response,
 ): Promise<void> {
-  const bucket = getBucket();
-  const file = bucket.file(path);
+  return new Promise((resolve, reject) => {
+    const file = getBucket().file(objectPath);
+    const readStream = file.createReadStream();
+    let started = false;
 
-  const [exists] = await file.exists();
-  if (!exists) {
-    throw new Error('File not found');
-  }
+    readStream.on('error', (err: any) => {
+      readStream.unpipe(res);
+      if (started || res.headersSent) {
+        res.destroy();
+        resolve();
+        return;
+      }
+      if (err?.code === 404) {
+        reject(new Error('File not found'));
+      } else {
+        reject(err);
+      }
+    });
 
-  const [metadata] = await file.getMetadata();
-  res.set('Content-Type', metadata.contentType || 'application/octet-stream');
-  res.set('Cache-Control', 'private, max-age=3600');
+    readStream.on('response', (gcsRes: any) => {
+      started = true;
+      const contentType = gcsRes?.headers?.['content-type'] || 'image/jpeg';
+      res.set('Content-Type', contentType);
+      res.set('Cache-Control', 'private, max-age=31536000, immutable');
+    });
 
-  file.createReadStream().pipe(res);
+    res.on('finish', resolve);
+    res.on('close', resolve);
+
+    readStream.pipe(res);
+  });
 }

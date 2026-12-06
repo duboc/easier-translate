@@ -12,6 +12,7 @@ import { log } from './utils/logger';
 import translateRouter from './routes/translate';
 import translationsRouter from './routes/translations';
 import imagesRouter from './routes/images';
+import ttsRouter from './routes/tts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,13 +20,13 @@ const app = express();
 
 app.use(cors({
   origin: config.allowedOrigins,
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type'],
 }));
 
 app.use(express.json({ limit: '50mb' }));
 
-// Request logging — API routes only
+// Request logging - API routes only
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (!req.path.startsWith('/api')) return next();
   const start = Date.now();
@@ -45,6 +46,10 @@ app.get('/api/live-models', (_req, res) => {
 app.use('/api/translate', translateRouter);
 app.use('/api/translations', translationsRouter);
 app.use('/api/images', imagesRouter);
+app.use('/api/tts', ttsRouter);
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
 
 app.use(errorHandler);
 
@@ -62,6 +67,8 @@ server.listen(config.port, () => {
   log.info('server', `Listening on port ${config.port}`, {
     project: config.projectId,
     capture: config.vertex.capture.model,
+    captureFast: config.vertex.captureFast.model,
     live: config.vertex.live[0].model,
+    tts: config.vertex.tts.model,
   });
 });

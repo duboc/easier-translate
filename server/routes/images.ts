@@ -4,12 +4,13 @@ import { log } from '../utils/logger';
 
 const router = Router();
 
-// GET /api/images/* — proxy-stream an object from GCS (no signed URLs).
-// Only the `captures/` prefix is exposed.
+const SAFE_CAPTURE_PATH = /^captures\/[0-9a-f-]+\.jpg$/i;
+
+// GET /api/images/* - proxy-stream a capture from GCS (no signed URLs).
 router.get('/*', async (req: Request, res: Response) => {
   const objectPath = (req.params as any)[0] as string;
 
-  if (!objectPath || !objectPath.startsWith('captures/')) {
+  if (!objectPath || !SAFE_CAPTURE_PATH.test(objectPath)) {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
@@ -21,7 +22,9 @@ router.get('/*', async (req: Request, res: Response) => {
       res.status(404).json({ error: 'Not found' });
     } else {
       log.error('images', `stream failed: ${err.message}`);
-      res.status(500).json({ error: 'Failed to stream image' });
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to stream image' });
+      }
     }
   }
 });
