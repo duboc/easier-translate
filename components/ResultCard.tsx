@@ -1,12 +1,21 @@
-import React, { useState } from 'react';
-import { TargetLang, TranslationResult } from '../types';
+import React, { useMemo, useState } from 'react';
+import { StudyPromptKind, StudyPromptOption, TargetLang, TranslationResult } from '../types';
 import { TableView } from './results/TableView';
 import { ListView } from './results/ListView';
 import { KeyValueView } from './results/KeyValueView';
 import { TextView } from './results/TextView';
+import { resolveStudyContext } from '../utils/studyContext';
 import { t } from '../utils/i18n';
 import { playJapaneseAudio } from '../utils/tts';
 import { unlockOutputAudio } from '../hooks/useConversation';
+
+const KIND_DOT: Record<StudyPromptKind, string> = {
+  kanji: 'bg-gYellow',
+  grammar: 'bg-gBlue',
+  dialogue: 'bg-gGreen',
+  culture: 'bg-gRed',
+  quiz: 'bg-primary',
+};
 
 interface ResultCardProps {
   result: TranslationResult;
@@ -18,7 +27,7 @@ interface ResultCardProps {
   onToggleStar?: () => void;
   onFlipLang?: () => void;
   onClose: () => void;
-  onAsk: () => void;
+  onAsk: (studyOption?: StudyPromptOption) => void;
 }
 
 function renderBody(result: TranslationResult) {
@@ -73,6 +82,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
 }) => {
   const copy = t(targetLang);
   const [copied, setCopied] = useState(false);
+  const studyContext = useMemo(() => resolveStudyContext(result, targetLang), [result, targetLang]);
 
   const handleCopy = async () => {
     try {
@@ -234,8 +244,28 @@ export const ResultCard: React.FC<ResultCardProps> = ({
         </p>
       )}
 
+      {/* Quick context-tailored study shortcuts straight into tutor chat */}
+      {studyContext.prompts.length > 0 && (
+        <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex gap-1.5 overflow-x-auto no-scrollbar">
+          {studyContext.prompts.slice(0, 3).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => {
+                unlockOutputAudio();
+                onAsk(opt);
+              }}
+              className="px-2.5 py-1.5 rounded-full text-[11px] whitespace-nowrap bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[var(--text)]/90 flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${KIND_DOT[opt.kind]}`} />
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Footer CTA row */}
-      <div className="mt-4 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-2">
         {onFlipLang && (
           <button
             type="button"

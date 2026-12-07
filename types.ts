@@ -17,6 +17,28 @@ export interface DetectedRegion {
   box_2d: [number, number, number, number];
 }
 
+export type StudyPromptKind = 'kanji' | 'grammar' | 'dialogue' | 'culture' | 'quiz';
+
+export interface StudyVocab {
+  japanese: string;
+  reading?: string;
+  meaning: string;
+  note?: string;
+}
+
+export interface StudyPromptOption {
+  label: string;
+  prompt: string;
+  kind: StudyPromptKind;
+}
+
+export interface StudyContext {
+  scene?: string;
+  register?: string;
+  vocab?: StudyVocab[];
+  prompts?: StudyPromptOption[];
+}
+
 interface BaseResult {
   sourceLang: 'ja';
   targetLang: TargetLang;
@@ -24,6 +46,7 @@ interface BaseResult {
   notes?: string;
   rawJapanese?: string;
   regions?: DetectedRegion[];
+  study?: StudyContext;
 }
 
 export interface TableResult extends BaseResult {
@@ -72,9 +95,18 @@ export interface LiveModelChoice {
   region: string;
 }
 
+export type StudyCardKind = 'breakdown' | 'grammar' | 'dialogue' | 'quiz';
+
+export interface StudyCardItem {
+  japanese: string;
+  reading?: string;
+  meaning: string;
+  note?: string;
+}
+
 export interface ChatVisual {
   id: string;
-  kind: 'cutout' | 'photo';
+  kind: 'cutout' | 'photo' | 'study';
   box_2d?: [number, number, number, number];
   croppedDataUrl?: string;
   photoUrl?: string;
@@ -82,6 +114,9 @@ export interface ChatVisual {
   reading?: string;
   meaning?: string;
   caption?: string;
+  studyKind?: StudyCardKind;
+  studyTitle?: string;
+  studyItems?: StudyCardItem[];
 }
 
 export interface SpotlightRegion {

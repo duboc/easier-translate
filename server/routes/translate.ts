@@ -11,10 +11,11 @@ const router = Router();
 const LANG_NAMES: Record<string, string> = { pt: 'Portuguese', en: 'English' };
 const SAFE_CAPTURE_PATH = /^captures\/[0-9a-f-]+\.jpg$/i;
 const SAFE_UUID = /^[0-9a-f-]{8,64}$/i;
+const VALID_PROMPT_KINDS = new Set(['kanji', 'grammar', 'dialogue', 'culture', 'quiz']);
 
 function buildSystemInstruction(target: 'pt' | 'en'): string {
   const name = LANG_NAMES[target];
-  return `You are an expert Japanese-to-${name} translator and OCR engine for a camera-overlay app. The user photographs Japanese text (signs, menus, forms, schedules, receipts, labels, packaging).
+  return `You are an expert Japanese-to-${name} translator, OCR engine, and Japanese language coach for a camera-overlay app. The user photographs Japanese text (signs, menus, forms, schedules, receipts, labels, shrines, packaging).
 
 Read ALL Japanese text in the image and translate it into natural ${name}. Choose the SINGLE best presentation format and return strict JSON matching the provided schema:
 - "list": menus or any itemized content. Include "original" (Japanese), "reading" (romaji), and "translation" (${name}) for each item.
@@ -29,15 +30,23 @@ Always also return:
   - "reading": romaji reading
   - "translation": short ${name} meaning
   - "box_2d": tight bounding box [ymin, xmin, ymax, xmax] normalized to integers from 0 to 1000 (0 = top/left edge, 1000 = bottom/right edge).
+- "study": tailored Japanese learning context built SPECIFICALLY around what was captured:
+  - "scene": 2 to 4 word context label in ${name} (e.g. "Cardápio de lámen", "Placa de santuário", "Horário de trem", "Rótulo de remédio").
+  - "register": politeness/register label in ${name} (e.g. "Formal / aviso público", "Educado (desu/masu)", "Casual / cardápio").
+  - "vocab": 3 to 5 key Japanese words or kanji compounds actually present in this image ({japanese, reading, meaning, note} where note is an optional 3-8 word kanji/usage hint in ${name}).
+  - "prompts": 4 to 5 context-specific educational conversation starters in ${name} tailored to THIS exact item, mixing kinds ("kanji", "grammar", "dialogue", "culture", "quiz"):
+    - "label": short tappable chip label (2 to 5 words in ${name}) naming actual words or situations from this photo (never generic labels like "Explain grammar").
+    - "prompt": concrete 1-sentence instruction to the Japanese tutor referencing specific words or the situation in this capture.
+    - "kind": one of "kanji", "grammar", "dialogue", "culture", "quiz".
 
 Rules:
-- Fill ONLY the format-specific field(s) for the chosen format, plus "rawJapanese" and "regions".
+- Fill ONLY the format-specific field(s) for the chosen format, plus "rawJapanese", "regions", and "study".
 - Always set "format", "sourceLang" = "ja", and "targetLang" = "${target}".
-- Write all translated text, titles, and notes in ${name}. JSON keys stay in English.
-- Optionally set a short "title" (in ${name}) describing what was captured (e.g. "Cardápio de lámen", "Placa de saída").
+- Write all translated text, titles, notes, and study labels/prompts in ${name}. JSON keys stay in English.
+- Optionally set a short "title" (in ${name}) describing what was captured.
 - Use "notes" ONLY for essential cultural or practical context (such as politeness level, allergy/ingredient notes, or tax-included price notes); otherwise omit it.
 - Keep translations concise, accurate, and faithful. Never invent text not visible in the image.
-- If there is no Japanese text, use format "text" with a short note in ${name} and an empty "regions" array.`;
+- If there is no Japanese text, use format "text" with a short note in ${name} and empty "regions".`;
 }
 
 const RESPONSE_SCHEMA = {
@@ -100,8 +109,41 @@ const RESPONSE_SCHEMA = {
         required: ['japanese', 'translation', 'box_2d'],
       },
     },
+    study: {
+      type: 'OBJECT',
+      properties: {
+        scene: { type: 'STRING' },
+        register: { type: 'STRING' },
+        vocab: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              japanese: { type: 'STRING' },
+              reading: { type: 'STRING' },
+              meaning: { type: 'STRING' },
+              note: { type: 'STRING' },
+            },
+            required: ['japanese', 'meaning'],
+          },
+        },
+        prompts: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              label: { type: 'STRING' },
+              prompt: { type: 'STRING' },
+              kind: { type: 'STRING', enum: ['kanji', 'grammar', 'dialogue', 'culture', 'quiz'] },
+            },
+            required: ['label', 'prompt', 'kind'],
+          },
+        },
+      },
+      required: ['scene', 'register', 'vocab', 'prompts'],
+    },
   },
-  required: ['format', 'targetLang'],
+  required: ['format', 'targetLang', 'study'],
   propertyOrdering: [
     'format',
     'sourceLang',
@@ -115,6 +157,7 @@ const RESPONSE_SCHEMA = {
     'pairs',
     'table',
     'regions',
+    'study',
     'notes',
   ],
 };
@@ -171,6 +214,44 @@ function normalizeRegions(raw: unknown) {
   }
 
   return out;
+}
+
+function normalizeStudy(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const s = raw as any;
+  const scene = s.scene ? String(s.scene).trim() : undefined;
+  const register = s.register ? String(s.register).trim() : undefined;
+
+  const vocab = Array.isArray(s.vocab)
+    ? s.vocab
+        .filter((v: any) => v && typeof v === 'object' && v.japanese && v.meaning)
+        .slice(0, 6)
+        .map((v: any) => ({
+          japanese: String(v.japanese).trim(),
+          ...(v.reading ? { reading: String(v.reading).trim() } : {}),
+          meaning: String(v.meaning).trim(),
+          ...(v.note ? { note: String(v.note).trim() } : {}),
+        }))
+    : [];
+
+  const prompts = Array.isArray(s.prompts)
+    ? s.prompts
+        .filter((p: any) => p && typeof p === 'object' && p.label && p.prompt)
+        .slice(0, 6)
+        .map((p: any) => ({
+          label: String(p.label).trim(),
+          prompt: String(p.prompt).trim(),
+          kind: VALID_PROMPT_KINDS.has(String(p.kind)) ? String(p.kind) : 'grammar',
+        }))
+    : [];
+
+  if (!scene && !register && vocab.length === 0 && prompts.length === 0) return undefined;
+  return {
+    ...(scene ? { scene } : {}),
+    ...(register ? { register } : {}),
+    ...(vocab.length ? { vocab } : {}),
+    ...(prompts.length ? { prompts } : {}),
+  };
 }
 
 async function callVertexAI(url: string, token: string, body: Record<string, any>) {
@@ -239,7 +320,7 @@ router.post('/', async (req: Request, res: Response) => {
           parts: [
             { inlineData: { mimeType: 'image/jpeg', data: b64 } },
             {
-              text: `Translate all Japanese text in this image to ${langName}, extract bounding boxes for key text/kanji regions, and return JSON per the schema.`,
+              text: `Translate all Japanese text in this image to ${langName}, extract bounding boxes for key text/kanji regions, build the tailored study context, and return JSON per the schema.`,
             },
           ],
         },
@@ -275,11 +356,13 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     const regions = normalizeRegions(parsed.regions);
+    const study = normalizeStudy(parsed.study);
     const translation = {
       ...parsed,
       sourceLang: 'ja' as const,
       targetLang: target,
       regions,
+      ...(study ? { study } : {}),
     };
 
     const isUpdate = Boolean(reusedPath && recordId && SAFE_UUID.test(recordId));
@@ -318,6 +401,7 @@ router.post('/', async (req: Request, res: Response) => {
       model,
       format: translation.format,
       regions: regions.length,
+      studyPrompts: study?.prompts?.length || 0,
     });
     res.json({ id, result: translation, imageUrl: `/api/images/${imagePath}` });
   } catch (err: any) {

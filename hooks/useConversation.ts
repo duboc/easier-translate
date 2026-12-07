@@ -83,6 +83,41 @@ const TUTOR_TOOLS = [
           },
         },
       },
+      {
+        name: 'show_study_card',
+        description:
+          'Display a structured Japanese study card inline in chat (word-by-word breakdown, grammar pattern, practice dialogue lines, or quiz summary) so the learner can read kanji, romaji, and meanings clearly while your spoken audio stays short and natural without markdown or symbols.',
+        behavior: 'NON_BLOCKING',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            kind: {
+              type: 'STRING',
+              enum: ['breakdown', 'grammar', 'dialogue', 'quiz'],
+              description: 'Type of study card.',
+            },
+            title: {
+              type: 'STRING',
+              description: 'Short plain-text title in the user target language.',
+            },
+            items: {
+              type: 'ARRAY',
+              description: '2 to 6 structured Japanese lines or vocabulary pieces.',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  japanese: { type: 'STRING', description: 'Japanese kanji/kana text.' },
+                  reading: { type: 'STRING', description: 'Romaji pronunciation.' },
+                  meaning: { type: 'STRING', description: 'Meaning in the user target language.' },
+                  note: { type: 'STRING', description: 'Optional short grammar, kanji, or politeness note.' },
+                },
+                required: ['japanese', 'meaning'],
+              },
+            },
+          },
+          required: ['kind', 'title', 'items'],
+        },
+      },
     ],
   },
 ];

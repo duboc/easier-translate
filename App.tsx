@@ -57,7 +57,11 @@ const App: React.FC = () => {
 
   const [liveModel, setLiveModel] = useState<LiveModelChoice>(FALLBACK_LIVE_MODEL);
   const [conversationOpen, setConversationOpen] = useState(false);
-  const [initialTutorPrompt, setInitialTutorPrompt] = useState<{ text: string; region?: DetectedRegion } | null>(null);
+  const [initialTutorPrompt, setInitialTutorPrompt] = useState<{
+    label?: string;
+    text: string;
+    region?: DetectedRegion;
+  } | null>(null);
   const [cameraCaps, setCameraCaps] = useState<CameraCapabilities | null>(null);
 
   const [targetLang, setTargetLang] = useState<TargetLang>(() =>
@@ -236,11 +240,15 @@ const App: React.FC = () => {
   const openChatWithRegion = useCallback(
     (region: DetectedRegion) => {
       unlockOutputAudio();
+      const label =
+        targetLang === 'pt'
+          ? `Explique "${region.japanese}"`
+          : `Explain "${region.japanese}"`;
       const prompt =
         targetLang === 'pt'
-          ? `Explique esta parte da foto: "${region.japanese}" (em box_2d [${region.box_2d.join(', ')}]). Como se pronuncia e o que significa cada kanji?`
-          : `Explain this part of the photo: "${region.japanese}" (at box_2d [${region.box_2d.join(', ')}]). How is it pronounced and what does each kanji mean?`;
-      setInitialTutorPrompt({ text: prompt, region });
+          ? `Explique esta parte da foto: "${region.japanese}" (em box_2d [${region.box_2d.join(', ')}]). Quebre os kanjis e pronúncia no show_study_card e dê uma explicação curta falada.`
+          : `Explain this part of the photo: "${region.japanese}" (at box_2d [${region.box_2d.join(', ')}]). Show the kanji breakdown and pronunciation in show_study_card and explain briefly aloud.`;
+      setInitialTutorPrompt({ label, text: prompt, region });
       setConversationOpen(true);
     },
     [targetLang]
@@ -463,8 +471,10 @@ const App: React.FC = () => {
               onToggleStar={activeHistoryItem ? () => handleToggleStar(activeHistoryItem) : undefined}
               onFlipLang={handleFlipLanguage}
               onClose={handleReset}
-              onAsk={() => {
-                setInitialTutorPrompt(null);
+              onAsk={(studyOpt) => {
+                setInitialTutorPrompt(
+                  studyOpt ? { label: studyOpt.label, text: studyOpt.prompt } : null
+                );
                 setConversationOpen(true);
               }}
             />
