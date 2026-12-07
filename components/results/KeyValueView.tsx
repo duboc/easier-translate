@@ -6,31 +6,29 @@ export const KeyValueView: React.FC<{ data: KeyValueResult }> = ({ data }) => {
   const pairs = data.pairs || [];
 
   return (
-    <dl className="flex flex-col divide-y divide-white/[0.06]">
+    <dl className="flex flex-col divide-y divide-outline-variant">
       {pairs.map((pair, i) => (
-        <div key={i} className="py-2.5 flex gap-3 items-start">
-          <dt className="text-secondary text-xs font-medium uppercase tracking-wide min-w-[32%] max-w-[42%] shrink-0 pt-0.5">
+        <div key={i} className="py-3 flex gap-3 items-start">
+          <dt className="text-secondary text-xs font-medium min-w-[32%] max-w-[42%] shrink-0 pt-0.5">
             {pair.key}
           </dt>
           <dd className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[var(--text)] text-[15px] leading-snug">{pair.value}</p>
+                <p className="text-ink text-[15px] leading-snug">{pair.value}</p>
                 {pair.original && (
                   <p className="font-jp text-secondary text-xs leading-snug mt-0.5">{pair.original}</p>
                 )}
-                {pair.reading && (
-                  <p className="font-mono text-[11px] text-primary/75 mt-0.5">{pair.reading}</p>
-                )}
+                {pair.reading && <p className="font-mono text-xs text-stamp mt-0.5">{pair.reading}</p>}
               </div>
               {pair.original && (
                 <button
                   type="button"
                   onClick={() => playJapaneseAudio(pair.original!)}
                   aria-label={`Listen to ${pair.original}`}
-                  className="p-1.5 rounded-full bg-white/[0.05] text-secondary hover:text-primary shrink-0 active:scale-95 transition-all"
+                  className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-primary flex items-center justify-center shrink-0 gm3-pill"
                 >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"

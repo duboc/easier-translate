@@ -6,14 +6,14 @@ export const TableView: React.FC<{ data: TableResult }> = ({ data }) => {
 
   return (
     <div className="overflow-x-auto no-scrollbar -mx-1">
-      <table className="w-full text-sm border-collapse">
+      <table className="w-full text-sm border-collapse tabular-nums">
         {headers.length > 0 && (
           <thead>
             <tr>
               {headers.map((h, i) => (
                 <th
                   key={i}
-                  className="text-left font-medium text-primary px-3 py-2 border-b border-primary/20 whitespace-nowrap"
+                  className="text-left font-medium text-primary text-xs px-3 py-2.5 border-b border-outline-variant whitespace-nowrap"
                 >
                   {h}
                 </th>
@@ -21,11 +21,11 @@ export const TableView: React.FC<{ data: TableResult }> = ({ data }) => {
             </tr>
           </thead>
         )}
-        <tbody>
+        <tbody className="divide-y divide-outline-variant">
           {rows.map((row, r) => (
-            <tr key={r} className="border-b border-white/[0.06]">
+            <tr key={r}>
               {row.map((cell, c) => (
-                <td key={c} className="px-3 py-2 text-[var(--text)] align-top">
+                <td key={c} className="px-3 py-2.5 text-ink align-top">
                   {cell}
                 </td>
               ))}

@@ -6,19 +6,19 @@ export const TextView: React.FC<{ data: TextResult }> = ({ data }) => {
   const original = data.original || data.rawJapanese;
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <p className="text-[var(--text)] text-base leading-relaxed whitespace-pre-wrap">{data.text}</p>
+    <div className="flex flex-col gap-3">
+      <p className="text-ink text-base leading-relaxed whitespace-pre-wrap max-w-[65ch]">{data.text}</p>
       {original && (
-        <div className="flex items-start justify-between gap-2 pt-2 border-t border-white/[0.06]">
+        <div className="flex items-start justify-between gap-3 pt-3 border-t border-outline-variant">
           <div className="min-w-0">
-            <p className="font-jp text-secondary text-xs leading-relaxed whitespace-pre-wrap">{original}</p>
-            {data.reading && <p className="font-mono text-[11px] text-primary/80 mt-0.5">{data.reading}</p>}
+            <p className="font-jp text-secondary text-sm leading-relaxed whitespace-pre-wrap">{original}</p>
+            {data.reading && <p className="font-mono text-xs text-stamp mt-1">{data.reading}</p>}
           </div>
           <button
             type="button"
             onClick={() => playJapaneseAudio(original)}
             aria-label="Listen in Japanese"
-            className="p-1.5 rounded-full bg-white/[0.05] text-secondary hover:text-primary shrink-0 active:scale-95 transition-all"
+            className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-primary flex items-center justify-center shrink-0 gm3-pill"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path

@@ -10,10 +10,10 @@ import { playJapaneseAudio } from '../utils/tts';
 import { unlockOutputAudio } from '../hooks/useConversation';
 
 const KIND_DOT: Record<StudyPromptKind, string> = {
-  kanji: 'bg-gYellow',
-  grammar: 'bg-gBlue',
-  dialogue: 'bg-gGreen',
-  culture: 'bg-gRed',
+  kanji: 'bg-stamp',
+  grammar: 'bg-primary',
+  dialogue: 'bg-success',
+  culture: 'bg-error',
   quiz: 'bg-primary',
 };
 
@@ -94,7 +94,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
 
   if (isCollapsed) {
     return (
-      <div className="warm-glass rounded-3xl px-4 py-3 pointer-events-auto shadow-2xl flex items-center justify-between gap-2">
+      <div className="tonal-sheet rounded-[24px] px-4 py-3 pointer-events-auto flex items-center justify-between gap-2.5">
         <button
           type="button"
           onClick={onToggleCollapse}
@@ -104,8 +104,8 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
           </svg>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-[var(--text)] truncate">{result.title || copy.showCard}</p>
-            <p className="text-[10px] font-mono text-secondary uppercase">
+            <p className="text-sm font-medium text-ink truncate">{result.title || copy.showCard}</p>
+            <p className="text-xs text-secondary truncate">
               {copy.formats[result.format]} · 日本語 → {result.targetLang.toUpperCase()}
             </p>
           </div>
@@ -116,7 +116,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             unlockOutputAudio();
             onAsk();
           }}
-          className="px-3.5 py-2 rounded-full bg-primary text-onPrimary text-xs font-medium shrink-0 active:scale-95 transition-all"
+          className="h-10 px-4 bg-primary text-onPrimary text-xs font-semibold shrink-0 gm3-pill"
         >
           {copy.askAboutThis}
         </button>
@@ -124,7 +124,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="p-2 rounded-full bg-white/[0.06] text-secondary hover:text-[var(--text)] shrink-0"
+          className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-ink flex items-center justify-center shrink-0 gm3-pill"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -135,37 +135,34 @@ export const ResultCard: React.FC<ResultCardProps> = ({
   }
 
   return (
-    <div className="warm-glass rounded-3xl p-4 sm:p-5 pointer-events-auto animate-slide-up max-h-[62vh] flex flex-col shadow-2xl">
-      {/* Peek handle */}
+    <div className="tonal-sheet rounded-[28px] p-4 sm:p-5 pointer-events-auto animate-slide-up max-h-[64vh] flex flex-col">
+      {/* Peek handle (full 40px touch target) */}
       <button
         type="button"
         onClick={onToggleCollapse}
         aria-label={copy.peekPhoto}
-        className="mx-auto -mt-1 mb-2.5 px-6 py-1 flex items-center gap-1.5 text-[10px] font-mono text-secondary/70 hover:text-[var(--text)] transition-colors"
+        className="mx-auto -mt-3 mb-1 h-10 px-10 flex items-center justify-center group shrink-0"
       >
-        <span className="w-8 h-1 rounded-full bg-white/20" />
+        <span className="w-9 h-1 rounded-full bg-outline/60 group-hover:bg-primary/80 transition-colors" />
       </button>
 
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className="min-w-0">
-          <span className="text-[10px] font-mono text-primary uppercase tracking-widest">
-            {copy.formats[result.format]} · 日本語 → {result.targetLang.toUpperCase()}
-          </span>
-          {result.title && (
-            <h2 className="font-serif text-lg text-[var(--text)] leading-tight truncate mt-0.5">{result.title}</h2>
-          )}
-        </div>
+      {/* Utility row: scene meta + compact actions, keeping title full-width below */}
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <p className="text-xs text-primary font-medium flex items-center gap-1.5 min-w-0 truncate">
+          <span className="truncate">{studyContext.scene}</span>
+          <span className="text-secondary-dim shrink-0">·</span>
+          <span className="font-mono text-secondary shrink-0">日本語 → {result.targetLang.toUpperCase()}</span>
+        </p>
 
-        {/* Compact action bar (4 secondary actions max) */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Compact action bar (within 4 secondary actions) */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {onToggleStar && (
             <button
               type="button"
               onClick={onToggleStar}
               aria-label="Favorite"
-              className={`p-2 rounded-full transition-all active:scale-95 ${
-                starred ? 'bg-gYellow/15 text-gYellow' : 'bg-white/[0.06] text-secondary hover:text-[var(--text)]'
+              className={`w-10 h-10 rounded-full flex items-center justify-center gm3-pill ${
+                starred ? 'bg-stamp-container text-stamp' : 'bg-surface-high text-secondary hover:text-ink'
               }`}
             >
               <svg className="w-4 h-4" fill={starred ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor">
@@ -184,7 +181,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
               type="button"
               onClick={() => playJapaneseAudio(result.rawJapanese!)}
               aria-label={copy.listenJp}
-              className="p-2 rounded-full bg-white/[0.06] text-secondary hover:text-primary active:scale-95 transition-all"
+              className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-primary flex items-center justify-center gm3-pill"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
@@ -201,8 +198,8 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             type="button"
             onClick={handleCopy}
             aria-label={copied ? copy.copied : copy.copy}
-            className={`p-2 rounded-full transition-all active:scale-95 ${
-              copied ? 'bg-success/15 text-success' : 'bg-white/[0.06] text-secondary hover:text-[var(--text)]'
+            className={`w-10 h-10 rounded-full flex items-center justify-center gm3-pill ${
+              copied ? 'bg-success-container text-success' : 'bg-surface-high text-secondary hover:text-ink'
             }`}
           >
             {copied ? (
@@ -225,7 +222,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-2 rounded-full bg-white/[0.06] text-secondary hover:text-[var(--text)] active:scale-95 transition-all"
+            className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-ink flex items-center justify-center gm3-pill"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -234,19 +231,26 @@ export const ResultCard: React.FC<ResultCardProps> = ({
         </div>
       </div>
 
+      {/* Full-width Newsreader display title */}
+      {result.title && (
+        <h2 className="font-display text-xl font-medium text-ink tracking-[-0.02em] leading-snug line-clamp-2 mb-3">
+          {result.title}
+        </h2>
+      )}
+
       {/* Body - scrolls if tall */}
       <div className="overflow-y-auto no-scrollbar flex-1">{renderBody(result)}</div>
 
       {/* Notes */}
       {result.notes && (
-        <p className="mt-3 pt-3 border-t border-white/[0.06] text-xs text-secondary leading-relaxed">
+        <p className="mt-3 pt-3 border-t border-outline-variant text-xs text-secondary leading-relaxed">
           {result.notes}
         </p>
       )}
 
       {/* Quick context-tailored study shortcuts straight into tutor chat */}
       {studyContext.prompts.length > 0 && (
-        <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="mt-3.5 pt-3 border-t border-outline-variant flex gap-2 overflow-x-auto no-scrollbar">
           {studyContext.prompts.slice(0, 3).map((opt) => (
             <button
               key={opt.label}
@@ -255,7 +259,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
                 unlockOutputAudio();
                 onAsk(opt);
               }}
-              className="px-2.5 py-1.5 rounded-full text-[11px] whitespace-nowrap bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[var(--text)]/90 flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
+              className="h-9 px-3 text-xs font-medium whitespace-nowrap bg-surface-high hover:bg-surface-highest text-ink flex items-center gap-1.5 shrink-0 gm3-pill"
             >
               <span className={`w-1.5 h-1.5 rounded-full ${KIND_DOT[opt.kind]}`} />
               <span>{opt.label}</span>
@@ -264,14 +268,14 @@ export const ResultCard: React.FC<ResultCardProps> = ({
         </div>
       )}
 
-      {/* Footer CTA row */}
-      <div className="mt-3 flex items-center gap-2">
+      {/* Footer CTA row (single filled primary CTA + tonal secondary action) */}
+      <div className="mt-3.5 flex items-center gap-2">
         {onFlipLang && (
           <button
             type="button"
             disabled={isFlipping}
             onClick={onFlipLang}
-            className="px-3.5 py-3 rounded-full bg-[var(--surface-variant)] border border-white/[0.08] text-xs font-mono text-secondary hover:text-[var(--text)] disabled:opacity-40 shrink-0 active:scale-95 transition-all"
+            className="h-12 px-4 bg-surface-high hover:bg-surface-highest text-xs font-mono text-secondary hover:text-ink disabled:opacity-40 shrink-0 gm3-pill"
           >
             {isFlipping ? '...' : copy.flipLang}
           </button>
@@ -282,7 +286,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             unlockOutputAudio();
             onAsk();
           }}
-          className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full bg-primary text-onPrimary text-sm font-medium active:scale-[0.99] transition-all shadow-lg shadow-primary/15"
+          className="flex-1 h-12 flex items-center justify-center gap-2 bg-primary hover:bg-primary-dark text-onPrimary text-sm font-semibold gm3-pill"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path

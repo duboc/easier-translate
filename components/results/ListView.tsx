@@ -6,26 +6,22 @@ export const ListView: React.FC<{ data: ListResult }> = ({ data }) => {
   const items = data.items || [];
 
   return (
-    <ul className="flex flex-col divide-y divide-white/[0.06]">
+    <ul className="flex flex-col divide-y divide-outline-variant">
       {items.map((item, i) => (
-        <li key={i} className="py-2.5 flex items-start justify-between gap-2">
+        <li key={i} className="py-3 flex items-start justify-between gap-3">
           <div className="min-w-0 flex flex-col gap-0.5">
-            <span className="text-[var(--text)] text-[15px] leading-snug">{item.translation}</span>
-            {item.original && (
-              <span className="font-jp text-secondary text-xs leading-snug">{item.original}</span>
-            )}
-            {item.reading && (
-              <span className="font-mono text-[11px] text-primary/75 leading-snug">{item.reading}</span>
-            )}
+            <span className="text-ink text-[15px] leading-snug">{item.translation}</span>
+            {item.original && <span className="font-jp text-secondary text-xs leading-snug mt-0.5">{item.original}</span>}
+            {item.reading && <span className="font-mono text-xs text-stamp leading-snug">{item.reading}</span>}
           </div>
           {item.original && (
             <button
               type="button"
               onClick={() => playJapaneseAudio(item.original!)}
               aria-label={`Listen to ${item.original}`}
-              className="p-1.5 rounded-full bg-white/[0.05] text-secondary hover:text-primary shrink-0 active:scale-95 transition-all"
+              className="w-10 h-10 rounded-full bg-surface-high text-secondary hover:text-primary flex items-center justify-center shrink-0 gm3-pill"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"

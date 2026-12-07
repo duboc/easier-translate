@@ -122,8 +122,11 @@ const TUTOR_TOOLS = [
   },
 ];
 
-// Shared singleton output AudioContext so tap gestures anywhere in the app can unlock it for iOS Safari.
+// Shared singleton output AudioContext + AnalyserNode so tap gestures unlock iOS Safari audio
+// and the UI can animate smoothly at 60fps from live tutor voice energy.
 let sharedOutputCtx: AudioContext | null = null;
+let sharedOutputAnalyser: AnalyserNode | null = null;
+const analyserScratch = new Uint8Array(32);
 
 export function unlockOutputAudio(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -131,11 +134,26 @@ export function unlockOutputAudio(): AudioContext | null {
   if (!Ctor) return null;
   if (!sharedOutputCtx || sharedOutputCtx.state === 'closed') {
     sharedOutputCtx = new Ctor({ sampleRate: 24000 });
+    sharedOutputAnalyser = sharedOutputCtx.createAnalyser();
+    sharedOutputAnalyser.fftSize = 64;
+    sharedOutputAnalyser.smoothingTimeConstant = 0.72;
+    sharedOutputAnalyser.connect(sharedOutputCtx.destination);
   }
   if (sharedOutputCtx.state === 'suspended') {
     sharedOutputCtx.resume().catch(() => {});
   }
   return sharedOutputCtx;
+}
+
+function readAnalyserRms(node: AnalyserNode | null): number {
+  if (!node) return 0;
+  node.getByteTimeDomainData(analyserScratch);
+  let sum = 0;
+  for (let i = 0; i < analyserScratch.length; i++) {
+    const v = (analyserScratch[i] - 128) / 128;
+    sum += v * v;
+  }
+  return Math.min(1, Math.sqrt(sum / analyserScratch.length) * 3.4);
 }
 
 function makeInputAudioContext(): AudioContext {
@@ -149,6 +167,7 @@ interface UseConversationReturn {
   status: LiveStatus;
   isConnected: boolean;
   isSpeaking: boolean;
+  isThinking: boolean;
   isMuted: boolean;
   micError: string | null;
   error: string | null;
@@ -159,6 +178,8 @@ interface UseConversationReturn {
   sendText: (text: string) => void;
   sendImageTurn: (base64Jpeg: string, text?: string, triggerReply?: boolean) => void;
   stopSpeaking: () => void;
+  getOutputLevel: () => number;
+  getMicLevel: () => number;
   setOnTranscript: (cb: TranscriptCb) => void;
   setOnToolCall: (cb: ToolCallCb) => void;
 }
@@ -168,11 +189,12 @@ interface UseConversationReturn {
  * - Synchronous PCM16 decoding with odd-byte carry & 80ms jitter buffer (eliminates mid-sentence drops).
  * - Processes every part in serverContent.modelTurn.parts.
  * - Lazy mic capture via AudioWorkletNode (30ms 16kHz chunks, echoCancellation enabled).
- * - Supports image grounding, NON_BLOCKING visual tool calls, and session resumption.
+ * - Supports image grounding, NON_BLOCKING visual tool calls, audio-reactive telemetry, and session resumption.
  */
 export function useConversation(): UseConversationReturn {
   const [status, setStatus] = useState<LiveStatus>('idle');
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -187,6 +209,7 @@ export function useConversation(): UseConversationReturn {
   }, []);
 
   const inputCtxRef = useRef<AudioContext | null>(null);
+  const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
   const scriptProcRef = useRef<ScriptProcessorNode | null>(null);
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -223,6 +246,8 @@ export function useConversation(): UseConversationReturn {
     streamRef.current = null;
     sourceNodeRef.current?.disconnect();
     sourceNodeRef.current = null;
+    micAnalyserRef.current?.disconnect();
+    micAnalyserRef.current = null;
     workletRef.current?.disconnect();
     workletRef.current = null;
     scriptProcRef.current?.disconnect();
@@ -255,6 +280,7 @@ export function useConversation(): UseConversationReturn {
     modelTrRef.current = '';
     userTrRef.current = '';
     resumptionHandleRef.current = null;
+    setIsThinking(false);
     setStatus('idle');
   }, [closeSocketOnly, teardownMic, stopPlayback]);
 
@@ -301,6 +327,12 @@ export function useConversation(): UseConversationReturn {
 
       const src = ctx.createMediaStreamSource(stream);
       sourceNodeRef.current = src;
+
+      const micAnalyser = ctx.createAnalyser();
+      micAnalyser.fftSize = 64;
+      micAnalyser.smoothingTimeConstant = 0.72;
+      src.connect(micAnalyser);
+      micAnalyserRef.current = micAnalyser;
 
       const sendPcmBytes = (pcmBuf: ArrayBuffer) => {
         const ws = wsRef.current;
@@ -367,6 +399,7 @@ export function useConversation(): UseConversationReturn {
     const buffer = decodePcm16ToAudioBuffer(bytes, outCtx, 24000, carryByteRef.current);
     if (!buffer) return;
 
+    setIsThinking(false);
     setIsSpeaking(true);
     const now = outCtx.currentTime;
     // Small 80ms lookahead buffer on fresh bursts smooths out mobile network jitter.
@@ -376,7 +409,7 @@ export function useConversation(): UseConversationReturn {
 
     const node = outCtx.createBufferSource();
     node.buffer = buffer;
-    node.connect(outCtx.destination);
+    node.connect(sharedOutputAnalyser || outCtx.destination);
     node.start(nextStartRef.current);
     nextStartRef.current += buffer.duration;
     scheduledRef.current.add(node);
@@ -475,6 +508,7 @@ export function useConversation(): UseConversationReturn {
 
         if (sc.interrupted) {
           stopPlayback();
+          setIsThinking(false);
           if (modelTrRef.current) {
             onTranscriptRef.current?.(modelTrRef.current, false, true);
             modelTrRef.current = '';
@@ -483,6 +517,7 @@ export function useConversation(): UseConversationReturn {
         }
 
         if (sc.outputTranscription?.text) {
+          setIsThinking(false);
           modelTrRef.current += sc.outputTranscription.text;
           onTranscriptRef.current?.(modelTrRef.current, false, false);
         }
@@ -504,6 +539,7 @@ export function useConversation(): UseConversationReturn {
 
         if (sc.turnComplete) {
           carryByteRef.current.byte = null;
+          setIsThinking(false);
           if (modelTrRef.current) {
             onTranscriptRef.current?.(modelTrRef.current, false, true);
             modelTrRef.current = '';
@@ -575,6 +611,7 @@ export function useConversation(): UseConversationReturn {
 
         ws.onclose = (ev) => {
           stopPlayback();
+          setIsThinking(false);
           if (modelTrRef.current) {
             onTranscriptRef.current?.(modelTrRef.current, false, true);
             modelTrRef.current = '';
@@ -638,6 +675,7 @@ export function useConversation(): UseConversationReturn {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         stopPlayback();
+        setIsThinking(true);
         ws.send(
           JSON.stringify({
             client_content: {
@@ -656,7 +694,10 @@ export function useConversation(): UseConversationReturn {
       unlockOutputAudio();
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        if (triggerReply) stopPlayback();
+        if (triggerReply) {
+          stopPlayback();
+          setIsThinking(true);
+        }
         const parts: any[] = [{ inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }];
         if (text) parts.push({ text });
         ws.send(
@@ -672,10 +713,14 @@ export function useConversation(): UseConversationReturn {
     [stopPlayback]
   );
 
+  const getOutputLevel = useCallback(() => readAnalyserRms(sharedOutputAnalyser), []);
+  const getMicLevel = useCallback(() => (isMutedRef.current ? 0 : readAnalyserRms(micAnalyserRef.current)), []);
+
   return {
     status,
     isConnected: status === 'connected',
     isSpeaking,
+    isThinking,
     isMuted,
     micError,
     error,
@@ -686,6 +731,8 @@ export function useConversation(): UseConversationReturn {
     sendText,
     sendImageTurn,
     stopSpeaking: stopPlayback,
+    getOutputLevel,
+    getMicLevel,
     setOnTranscript,
     setOnToolCall,
   };

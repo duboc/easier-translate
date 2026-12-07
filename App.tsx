@@ -91,7 +91,17 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!showSettings) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowSettings(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showSettings]);
+
+  useEffect(() => {
     localStorage.setItem('et_targetLang', targetLang);
+    document.documentElement.lang = targetLang === 'pt' ? 'pt-BR' : 'en';
   }, [targetLang]);
   useEffect(() => {
     localStorage.setItem('et_captureSpeed', captureSpeed);
@@ -143,7 +153,7 @@ const App: React.FC = () => {
     }
     if (navigator.vibrate) navigator.vibrate(40);
     setShowFlash(true);
-    setTimeout(() => setShowFlash(false), 400);
+    setTimeout(() => setShowFlash(false), 380);
     await runTranslation(dataUrl);
   }, [isAnalyzing, captureFrame, runTranslation]);
 
@@ -240,10 +250,7 @@ const App: React.FC = () => {
   const openChatWithRegion = useCallback(
     (region: DetectedRegion) => {
       unlockOutputAudio();
-      const label =
-        targetLang === 'pt'
-          ? `Explique "${region.japanese}"`
-          : `Explain "${region.japanese}"`;
+      const label = targetLang === 'pt' ? `Explique "${region.japanese}"` : `Explain "${region.japanese}"`;
       const prompt =
         targetLang === 'pt'
           ? `Explique esta parte da foto: "${region.japanese}" (em box_2d [${region.box_2d.join(', ')}]). Quebre os kanjis e pronúncia no show_study_card e dê uma explicação curta falada.`
@@ -268,7 +275,7 @@ const App: React.FC = () => {
   const cameraPaused = Boolean(frozenImage || isHistoryOpen || conversationOpen);
 
   return (
-    <div className="relative w-full h-dvh bg-[var(--bg)] overflow-hidden">
+    <main className="relative w-full h-dvh bg-canvas text-ink overflow-hidden">
       <CameraFeed
         videoRef={videoRef}
         frozenImage={frozenImage}
@@ -280,120 +287,134 @@ const App: React.FC = () => {
         onCapabilitiesChange={setCameraCaps}
       />
 
-      {showFlash && <div className="absolute inset-0 bg-primary/30 z-50 pointer-events-none capture-flash" />}
+      {showFlash && <div className="absolute inset-0 bg-primary/25 z-50 pointer-events-none capture-flash" />}
 
-      {/* Top bar */}
-      <div className="absolute top-0 left-0 right-0 z-30 pt-safe mt-4 px-4 flex items-center justify-between pointer-events-none">
+      {/* Constant-height floating top bar */}
+      <div className="absolute top-0 left-0 right-0 z-30 pt-safe mt-3.5 px-4 flex items-center justify-between pointer-events-none">
         <button
+          type="button"
           onClick={() => setIsHistoryOpen(true)}
           aria-label={copy.history}
-          className="p-3 rounded-full warm-glass text-[var(--text)] hover:border-primary/30 transition-all active:scale-95 pointer-events-auto"
+          className="w-11 h-11 rounded-full tonal-bar hover:bg-surface-high text-ink flex items-center justify-center pointer-events-auto gm3-pill"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeWidth={1.5}
+              strokeWidth={1.7}
               d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
             />
           </svg>
         </button>
 
-        <div className="warm-glass px-4 py-1.5 rounded-full flex items-center gap-2">
-          <div className="flex gap-0.5">
-            <div className="w-1 h-1 rounded-full bg-gRed" />
-            <div className="w-1 h-1 rounded-full bg-gYellow" />
-            <div className="w-1 h-1 rounded-full bg-gGreen" />
-            <div className="w-1 h-1 rounded-full bg-gBlue" />
-          </div>
-          <span className="text-xs font-serif text-[var(--text)] tracking-wide">Easier Translate</span>
+        <div className="tonal-bar px-4 h-10 rounded-full flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-stamp" aria-hidden="true" />
+          <span className="font-display text-sm font-medium text-ink tracking-[-0.01em]">Easier Translate</span>
         </div>
 
         <button
+          type="button"
           onClick={() => setShowSettings((v) => !v)}
           aria-label="Settings"
-          className="p-3 rounded-full warm-glass text-secondary hover:text-primary hover:border-primary/30 transition-all active:scale-95 pointer-events-auto"
+          aria-expanded={showSettings}
+          className={`w-11 h-11 rounded-full flex items-center justify-center pointer-events-auto gm3-pill ${
+            showSettings
+              ? 'bg-primary-container text-on-primary-container shadow-lg'
+              : 'tonal-bar hover:bg-surface-high text-secondary hover:text-ink'
+          }`}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeWidth={1.5}
+              strokeWidth={1.7}
               d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
             />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
         </button>
       </div>
 
-      {/* Unified Settings Popover */}
+      {/* Accessible Unified Settings Popover */}
       {showSettings && (
-        <div className="absolute inset-0 z-40" onClick={() => setShowSettings(false)}>
-          <div className="absolute inset-0 bg-black/35" />
+        <>
+          <button
+            type="button"
+            aria-label="Close settings"
+            onClick={() => setShowSettings(false)}
+            className="fixed inset-0 z-40 bg-canvas/55 animate-fade-in"
+          />
           <div
-            className="fixed top-20 right-4 w-[min(280px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto warm-glass rounded-2xl p-3.5 shadow-2xl animate-fade-in flex flex-col gap-3.5"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
+            className="fixed top-[calc(4.25rem+env(safe-area-inset-top,0px))] right-4 z-50 w-[min(300px,calc(100vw-2rem))] max-h-[75vh] overflow-y-auto tonal-popover rounded-[24px] p-4 animate-card-enter flex flex-col gap-4"
           >
             <div>
-              <p className="text-[10px] font-mono text-secondary uppercase tracking-widest mb-2 px-1">
-                {copy.settingsLang}
-              </p>
-              <div className="flex gap-2">
-                {(['pt', 'en'] as const).map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => setTargetLang(l)}
-                    className={`flex-1 py-2 rounded-full text-xs font-medium transition-all ${
-                      targetLang === l
-                        ? 'bg-primary text-onPrimary'
-                        : 'bg-[var(--surface-variant)] text-secondary hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {LANG_LABELS[l]}
-                  </button>
-                ))}
+              <p className="text-xs font-medium text-secondary mb-2">{copy.settingsLang}</p>
+              <div className="grid grid-cols-2 gap-[2px]">
+                {(['pt', 'en'] as const).map((l, idx) => {
+                  const active = targetLang === l;
+                  const radius = idx === 0 ? 'rounded-l-full rounded-r-md' : 'rounded-r-full rounded-l-md';
+                  return (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => setTargetLang(l)}
+                      className={`h-10 text-xs font-medium transition-colors ${
+                        active
+                          ? 'rounded-full bg-primary-container text-on-primary-container'
+                          : `${radius} bg-surface-highest text-secondary hover:text-ink`
+                      }`}
+                    >
+                      {LANG_LABELS[l]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div>
-              <p className="text-[10px] font-mono text-secondary uppercase tracking-widest mb-2 px-1">
-                {copy.settingsSpeed}
-              </p>
-              <div className="flex gap-2">
+              <p className="text-xs font-medium text-secondary mb-2">{copy.settingsSpeed}</p>
+              <div className="grid grid-cols-2 gap-[2px]">
                 {(
                   [
                     { id: 'accurate', label: copy.speedAccurate },
                     { id: 'fast', label: copy.speedFast },
                   ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    onClick={() => setCaptureSpeed(mode.id)}
-                    className={`flex-1 py-2 px-2 rounded-full text-[11px] font-medium transition-all ${
-                      captureSpeed === mode.id
-                        ? 'bg-primary text-onPrimary'
-                        : 'bg-[var(--surface-variant)] text-secondary hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
+                ).map((mode, idx) => {
+                  const active = captureSpeed === mode.id;
+                  const radius = idx === 0 ? 'rounded-l-full rounded-r-md' : 'rounded-r-full rounded-l-md';
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setCaptureSpeed(mode.id)}
+                      className={`h-10 px-2 text-xs font-medium transition-colors ${
+                        active
+                          ? 'rounded-full bg-primary-container text-on-primary-container'
+                          : `${radius} bg-surface-highest text-secondary hover:text-ink`
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div>
-              <p className="text-[10px] font-mono text-secondary uppercase tracking-widest mb-2 px-1">
-                {copy.settingsVoice}
-              </p>
+              <p className="text-xs font-medium text-secondary mb-2">{copy.settingsVoice}</p>
               <div className="grid grid-cols-2 gap-1.5">
                 {TUTOR_VOICES.map((v) => (
                   <button
                     key={v.id}
+                    type="button"
                     onClick={() => setTutorVoice(v.id)}
-                    className={`py-1.5 px-2.5 rounded-full text-[11px] font-medium transition-all ${
+                    className={`h-9 px-3 text-xs font-medium gm3-pill ${
                       tutorVoice === v.id
-                        ? 'bg-primary text-onPrimary'
-                        : 'bg-[var(--surface-variant)] text-secondary hover:text-[var(--text)]'
+                        ? 'bg-primary-container text-on-primary-container'
+                        : 'bg-surface-highest text-secondary hover:text-ink'
                     }`}
                   >
                     {v.label}
@@ -402,27 +423,27 @@ const App: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </>
       )}
 
-      {/* Selected region floating bar on the frozen photo (lets user hear or ask tutor right away!) */}
+      {/* Selected region floating bar on the frozen photo */}
       {result && selectedRegion && !conversationOpen && (
-        <div className="absolute top-20 inset-x-4 z-30 warm-glass border-gYellow/35 rounded-2xl px-3.5 py-2.5 shadow-2xl animate-fade-in flex items-center justify-between gap-2">
+        <div className="absolute top-[calc(4.25rem+env(safe-area-inset-top,0px))] inset-x-4 max-w-xl mx-auto z-30 tonal-sheet ring-1 ring-inset ring-stamp/50 rounded-[20px] px-4 py-3 animate-card-enter flex items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <p className="font-jp text-sm font-medium text-white truncate">
+            <p className="font-jp text-base font-medium text-ink truncate">
               {selectedRegion.japanese}
               {selectedRegion.reading && (
-                <span className="font-mono text-xs text-gYellow ml-1.5">{selectedRegion.reading}</span>
+                <span className="font-mono text-xs text-stamp ml-2">{selectedRegion.reading}</span>
               )}
             </p>
-            <p className="text-xs text-[var(--text)]/90 truncate">{selectedRegion.translation}</p>
+            <p className="text-xs text-secondary truncate mt-0.5">{selectedRegion.translation}</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => playJapaneseAudio(selectedRegion.japanese)}
               aria-label={copy.listenJp}
-              className="p-2 rounded-full bg-white/10 text-white hover:text-primary active:scale-95"
+              className="w-10 h-10 rounded-full bg-surface-high text-ink hover:text-primary flex items-center justify-center gm3-pill"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
@@ -436,9 +457,19 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => openChatWithRegion(selectedRegion)}
-              className="px-3 py-1.5 rounded-full bg-primary text-onPrimary text-xs font-medium active:scale-95"
+              className="h-10 px-3.5 bg-primary text-onPrimary text-xs font-semibold gm3-pill"
             >
               {copy.askAboutRegion}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedRegion(null)}
+              aria-label="Clear selection"
+              className="w-9 h-9 rounded-full bg-surface-high text-secondary hover:text-ink flex items-center justify-center gm3-pill"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </button>
           </div>
         </div>
@@ -457,9 +488,9 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Capture result card */}
+      {/* Capture result sheet (additive bottom safe padding) */}
       {result && (
-        <div className="absolute inset-x-0 bottom-0 z-20 p-4 pb-safe pointer-events-none">
+        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pt-4 pb-safe-4 pointer-events-none">
           <div className="pointer-events-auto max-w-xl mx-auto">
             <ResultCard
               result={result}
@@ -472,9 +503,7 @@ const App: React.FC = () => {
               onFlipLang={handleFlipLanguage}
               onClose={handleReset}
               onAsk={(studyOpt) => {
-                setInitialTutorPrompt(
-                  studyOpt ? { label: studyOpt.label, text: studyOpt.prompt } : null
-                );
+                setInitialTutorPrompt(studyOpt ? { label: studyOpt.label, text: studyOpt.prompt } : null);
                 setConversationOpen(true);
               }}
             />
@@ -482,27 +511,33 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Error toast with Retry */}
+      {/* Error alert toast with Retry */}
       {error && (
-        <div className="absolute top-24 left-4 right-4 max-w-md mx-auto z-50 warm-glass border-error/30 p-4 rounded-2xl shadow-2xl animate-fade-in pointer-events-auto">
+        <div
+          role="alert"
+          className="absolute top-[calc(4.5rem+env(safe-area-inset-top,0px))] left-4 right-4 max-w-md mx-auto z-50 tonal-popover ring-1 ring-inset ring-error/45 p-4 rounded-[20px] animate-card-enter pointer-events-auto"
+        >
           <div className="flex justify-between items-start gap-3">
             <div>
-              <p className="font-mono text-error text-[10px] font-medium mb-1 uppercase tracking-widest">
-                {copy.errorLabel}
-              </p>
-              <p className="text-sm text-[var(--text)]">{error}</p>
+              <p className="text-xs font-medium text-error mb-1">{copy.errorLabel}</p>
+              <p className="text-sm text-ink leading-snug">{error}</p>
               {lastCaptureDataUrl && !result && (
                 <button
                   type="button"
                   onClick={() => runTranslation(lastCaptureDataUrl)}
-                  className="mt-2 px-3 py-1 rounded-full bg-primary text-onPrimary text-xs font-medium"
+                  className="mt-2.5 h-9 px-4 bg-primary text-onPrimary text-xs font-semibold gm3-pill"
                 >
                   {copy.retry}
                 </button>
               )}
             </div>
-            <button onClick={() => setError(null)} aria-label="Dismiss" className="text-secondary hover:text-[var(--text)]">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss"
+              className="w-9 h-9 rounded-full text-secondary hover:text-ink hover:bg-surface-highest flex items-center justify-center shrink-0"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -520,7 +555,7 @@ const App: React.FC = () => {
         onClose={() => setIsHistoryOpen(false)}
       />
 
-      {/* Live tutor conversation connected to the captured photo */}
+      {/* Immersive Live Tutor Split Studio */}
       {conversationOpen && result && (
         <ConversationPanel
           result={result}
@@ -532,7 +567,7 @@ const App: React.FC = () => {
           onClose={() => setConversationOpen(false)}
         />
       )}
-    </div>
+    </main>
   );
 };
 

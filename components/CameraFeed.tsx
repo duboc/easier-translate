@@ -40,7 +40,6 @@ export const CameraFeed: React.FC<CameraFeedProps> = ({
   const zoomCapsRef = useRef<{ min: number; max: number } | null>(null);
   const copy = t(targetLang);
 
-  // Stop the camera stream whenever paused (viewing frozen result, history, or chat) to save phone battery.
   useEffect(() => {
     if (paused) {
       if (trackRef.current) {
@@ -148,34 +147,35 @@ export const CameraFeed: React.FC<CameraFeedProps> = ({
 
   if (frozenImage) {
     return (
-      <div className="absolute inset-0 w-full h-full bg-black">
+      <div className="absolute inset-0 w-full h-full bg-canvas">
         <VisualStage
           imageSrc={frozenImage}
           regions={regions}
           spotlight={spotlight}
           targetLang={targetLang}
+          showHint={false}
           onSelectRegion={onSelectRegion}
         />
-        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/65 to-transparent pointer-events-none" />
+        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-canvas/75 to-transparent pointer-events-none" />
       </div>
     );
   }
 
   if (hasPermission === false) {
     return (
-      <div className="flex items-center justify-center w-full h-full bg-[var(--bg)] text-[var(--text)] p-8 text-center">
-        <div className="max-w-xs">
-          <div className="w-16 h-16 rounded-full border border-primary/20 flex items-center justify-center mx-auto mb-6">
-            <svg className="w-8 h-8 text-primary/50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <div className="flex items-center justify-center w-full h-full bg-canvas text-ink p-8 text-center tutor-ambient-wash">
+        <div className="max-w-xs space-y-3">
+          <div className="w-16 h-16 rounded-full bg-surface border border-outline-variant flex items-center justify-center mx-auto mb-5">
+            <svg className="w-7 h-7 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeWidth={1.5}
+                strokeWidth={1.6}
                 d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
               />
             </svg>
           </div>
-          <h2 className="font-serif text-2xl mb-3">{copy.cameraNeededTitle}</h2>
+          <h2 className="font-display text-2xl font-medium tracking-[-0.02em]">{copy.cameraNeededTitle}</h2>
           <p className="text-sm text-secondary leading-relaxed">{copy.cameraNeededBody}</p>
         </div>
       </div>
@@ -183,7 +183,7 @@ export const CameraFeed: React.FC<CameraFeedProps> = ({
   }
 
   return (
-    <div className="absolute inset-0 w-full h-full bg-black touch-none">
+    <div className="absolute inset-0 w-full h-full bg-canvas touch-none">
       <video
         ref={videoRef}
         autoPlay
@@ -192,8 +192,8 @@ export const CameraFeed: React.FC<CameraFeedProps> = ({
         onLoadedMetadata={handleCanPlay}
         className="absolute top-0 left-0 w-full h-full object-cover"
       />
-      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/90 to-transparent pointer-events-none" />
-      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 to-transparent pointer-events-none" />
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-canvas/90 to-transparent pointer-events-none" />
+      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-canvas/65 to-transparent pointer-events-none" />
     </div>
   );
 };
