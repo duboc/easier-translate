@@ -58,6 +58,10 @@ const STRINGS = {
     uploadPhoto: 'Enviar foto',
     errorLabel: 'Erro',
     retry: 'Tentar de novo',
+    sessionExpiredTitle: 'Sessão expirada',
+    sessionExpiredBody: 'Sua sessão do Google expirou. Toque para reconectar e continuar.',
+    reconnectSession: 'Reconectar sessão',
+    refreshingSession: 'Reconectando sessão...',
     formats: {
       table: 'Tabela',
       list: 'Lista',
@@ -135,6 +139,10 @@ const STRINGS = {
     uploadPhoto: 'Upload photo',
     errorLabel: 'Error',
     retry: 'Retry',
+    sessionExpiredTitle: 'Session expired',
+    sessionExpiredBody: 'Your Google session expired. Tap to reconnect and continue.',
+    reconnectSession: 'Reconnect session',
+    refreshingSession: 'Reconnecting session...',
     formats: {
       table: 'Table',
       list: 'List',

@@ -12,6 +12,14 @@ import {
   toggleHistoryStar,
   translateCapture,
 } from './services/translateService';
+import {
+  checkIapSession,
+  cleanIapRefreshParam,
+  consumePendingIapState,
+  IapSessionExpiredError,
+  subscribeSessionState,
+  triggerIapReload,
+} from './services/iapSession';
 import { videoToDataUrl, stripDataUrl, fileToDataUrl, downscaleDataUrl } from './utils/image';
 import { playJapaneseAudio } from './utils/tts';
 import { unlockOutputAudio } from './hooks/useConversation';
@@ -50,6 +58,7 @@ const App: React.FC = () => {
   const [isCardCollapsed, setIsCardCollapsed] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<DetectedRegion | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [showFlash, setShowFlash] = useState(false);
 
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -77,17 +86,100 @@ const App: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const conversationOpenRef = useRef(false);
+  const isAnalyzingRef = useRef(false);
+  const lastHiddenAtRef = useRef<number | null>(null);
+  const pendingViewRef = useRef<{ activeId: string | null; openChat: boolean } | null>(null);
+  const bootHandledRef = useRef(false);
   const copy = t(targetLang);
 
   useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+  useEffect(() => {
+    conversationOpenRef.current = conversationOpen;
+  }, [conversationOpen]);
+  useEffect(() => {
+    isAnalyzingRef.current = isAnalyzing;
+  }, [isAnalyzing]);
+
+  useEffect(() => {
+    cleanIapRefreshParam();
+    const unsub = subscribeSessionState(setSessionExpired);
+
     loadLiveModels()
       .then((models) => {
         if (models[0]) setLiveModel(models[0]);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof IapSessionExpiredError) triggerIapReload();
+      });
+
     loadHistory()
-      .then(setHistory)
-      .catch(() => {});
+      .then((items) => {
+        setHistory(items);
+        const pendingView = pendingViewRef.current;
+        if (pendingView?.activeId) {
+          pendingViewRef.current = null;
+          const match = items.find((h) => h.id === pendingView.activeId);
+          if (match) {
+            setResult(match.result);
+            setActiveId(match.id);
+            setActiveImageUrl(match.imageUrl);
+            setFrozenImage(match.imageUrl);
+            if (pendingView.openChat) {
+              setConversationOpen(true);
+            }
+          }
+        }
+      })
+      .catch((err) => {
+        if (err instanceof IapSessionExpiredError) triggerIapReload();
+      });
+
+    return unsub;
+  }, []);
+
+  // Proactive IAP session check when returning to an idle mobile tab or PWA.
+  useEffect(() => {
+    const verifyAndRecover = async () => {
+      const ok = await checkIapSession();
+      if (!ok && !conversationOpenRef.current && !isAnalyzingRef.current) {
+        triggerIapReload({
+          pendingState: activeIdRef.current
+            ? { kind: 'view', activeId: activeIdRef.current, openChat: false }
+            : undefined,
+        });
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        const hiddenAt = lastHiddenAtRef.current;
+        lastHiddenAtRef.current = null;
+        if (hiddenAt && Date.now() - hiddenAt >= 60_000) {
+          verifyAndRecover();
+        }
+      }
+    };
+
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        verifyAndRecover();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+    };
   }, []);
 
   useEffect(() => {
@@ -118,7 +210,9 @@ const App: React.FC = () => {
   }, []);
 
   const runTranslation = useCallback(
-    async (dataUrl: string) => {
+    async (dataUrl: string, overrideLang?: TargetLang, overrideSpeed?: CaptureSpeed) => {
+      const lang = overrideLang ?? targetLang;
+      const speed = overrideSpeed ?? captureSpeed;
       setError(null);
       setResult(null);
       setSelectedRegion(null);
@@ -128,21 +222,66 @@ const App: React.FC = () => {
       setLastCaptureDataUrl(dataUrl);
       setFrozenImage(dataUrl);
       setIsAnalyzing(true);
+      let redirectingForAuth = false;
       try {
-        const resp = await translateCapture(stripDataUrl(dataUrl), targetLang, captureSpeed);
+        const resp = await translateCapture(stripDataUrl(dataUrl), lang, speed);
         setResult(resp.result);
         setActiveId(resp.id);
         setActiveImageUrl(resp.imageUrl);
         setHistory((prev) => [{ id: resp.id, result: resp.result, imageUrl: resp.imageUrl, starred: false }, ...prev]);
       } catch (err: any) {
+        if (err instanceof IapSessionExpiredError) {
+          redirectingForAuth = triggerIapReload({
+            pendingState: { kind: 'capture', dataUrl, targetLang: lang, speed },
+          });
+          if (!redirectingForAuth) {
+            setFrozenImage(null);
+          }
+          return;
+        }
         setError(err.message || 'Translation failed. Please try again.');
         setFrozenImage(null);
       } finally {
-        setIsAnalyzing(false);
+        if (!redirectingForAuth) {
+          setIsAnalyzing(false);
+        }
       }
     },
     [targetLang, captureSpeed]
   );
+
+  // Resume an interrupted capture, language flip, or view right after an IAP re-auth bounce.
+  useEffect(() => {
+    if (bootHandledRef.current) return;
+    bootHandledRef.current = true;
+    const pending = consumePendingIapState();
+    if (!pending) return;
+
+    if (pending.kind === 'capture') {
+      setTargetLang(pending.targetLang);
+      setCaptureSpeed(pending.speed);
+      runTranslation(pending.dataUrl, pending.targetLang, pending.speed);
+    } else if (pending.kind === 'retranslate') {
+      setIsFlipping(true);
+      retranslateCapture(pending.existingImagePath, pending.targetLang, pending.speed, pending.recordId)
+        .then((resp) => {
+          setTargetLang(pending.targetLang);
+          setResult(resp.result);
+          setActiveId(resp.id);
+          setActiveImageUrl(resp.imageUrl);
+          setFrozenImage(resp.imageUrl);
+          setHistory((prev) => prev.map((item) => (item.id === resp.id ? { ...item, result: resp.result } : item)));
+        })
+        .catch((err: any) => {
+          if (!(err instanceof IapSessionExpiredError)) {
+            setError(err.message || 'Could not re-translate capture.');
+          }
+        })
+        .finally(() => setIsFlipping(false));
+    } else if (pending.kind === 'view') {
+      pendingViewRef.current = { activeId: pending.activeId, openChat: pending.openChat };
+    }
+  }, [runTranslation]);
 
   const handleScan = useCallback(async () => {
     if (isAnalyzing) return;
@@ -189,21 +328,47 @@ const App: React.FC = () => {
       setSelectedRegion(null);
       setHistory((prev) => prev.map((item) => (item.id === resp.id ? { ...item, result: resp.result } : item)));
     } catch (err: any) {
+      if (err instanceof IapSessionExpiredError) {
+        if (activeImageUrl) {
+          triggerIapReload({
+            pendingState: {
+              kind: 'retranslate',
+              existingImagePath: activeImageUrl,
+              targetLang: nextLang,
+              speed: captureSpeed,
+              recordId: activeId || undefined,
+            },
+          });
+        } else if (frozenImage?.startsWith('data:')) {
+          triggerIapReload({
+            pendingState: { kind: 'capture', dataUrl: frozenImage, targetLang: nextLang, speed: captureSpeed },
+          });
+        }
+        return;
+      }
       setError(err.message || 'Could not re-translate capture.');
     } finally {
       setIsFlipping(false);
     }
   }, [activeId, activeImageUrl, captureSpeed, frozenImage, isFlipping, result]);
 
-  const handleToggleStar = useCallback(async (item: HistoryItem) => {
-    const next = !item.starred;
-    setHistory((prev) => prev.map((h) => (h.id === item.id ? { ...h, starred: next } : h)));
-    try {
-      await toggleHistoryStar(item.id, next);
-    } catch {
-      setHistory((prev) => prev.map((h) => (h.id === item.id ? { ...h, starred: !next } : h)));
-    }
-  }, []);
+  const handleToggleStar = useCallback(
+    async (item: HistoryItem) => {
+      const next = !item.starred;
+      setHistory((prev) => prev.map((h) => (h.id === item.id ? { ...h, starred: next } : h)));
+      try {
+        await toggleHistoryStar(item.id, next);
+      } catch (err) {
+        setHistory((prev) => prev.map((h) => (h.id === item.id ? { ...h, starred: !next } : h)));
+        if (err instanceof IapSessionExpiredError) {
+          triggerIapReload({
+            pendingState: activeId ? { kind: 'view', activeId, openChat: false } : undefined,
+          });
+        }
+      }
+    },
+    [activeId]
+  );
 
   const handleDeleteHistory = useCallback(
     async (item: HistoryItem) => {
@@ -216,7 +381,11 @@ const App: React.FC = () => {
       }
       try {
         await deleteHistoryItem(item.id);
-      } catch {
+      } catch (err) {
+        if (err instanceof IapSessionExpiredError) {
+          triggerIapReload();
+          return;
+        }
         loadHistory().then(setHistory).catch(() => {});
       }
     },
@@ -293,7 +462,16 @@ const App: React.FC = () => {
       <div className="absolute top-0 left-0 right-0 z-30 pt-safe mt-3.5 px-4 flex items-center justify-between pointer-events-none">
         <button
           type="button"
-          onClick={() => setIsHistoryOpen(true)}
+          onClick={() => {
+            setIsHistoryOpen(true);
+            if (history.length === 0) {
+              loadHistory()
+                .then(setHistory)
+                .catch((err) => {
+                  if (err instanceof IapSessionExpiredError) triggerIapReload();
+                });
+            }
+          }}
           aria-label={copy.history}
           className="w-11 h-11 rounded-full tonal-bar hover:bg-surface-high text-ink flex items-center justify-center pointer-events-auto gm3-pill"
         >
@@ -511,8 +689,50 @@ const App: React.FC = () => {
         </div>
       )}
 
+      {/* Session expired recovery banner (shown if auto-reload hits loop guard or user cancelled) */}
+      {sessionExpired && !conversationOpen && (
+        <div
+          role="alert"
+          className="absolute top-[calc(4.5rem+env(safe-area-inset-top,0px))] left-4 right-4 max-w-md mx-auto z-50 tonal-popover ring-1 ring-inset ring-stamp/55 p-4 rounded-[20px] animate-card-enter pointer-events-auto"
+        >
+          <div className="flex justify-between items-start gap-3">
+            <div>
+              <p className="text-xs font-medium text-stamp mb-1">{copy.sessionExpiredTitle}</p>
+              <p className="text-sm text-ink leading-snug">{copy.sessionExpiredBody}</p>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerIapReload({
+                    force: true,
+                    pendingState:
+                      lastCaptureDataUrl && !result
+                        ? { kind: 'capture', dataUrl: lastCaptureDataUrl, targetLang, speed: captureSpeed }
+                        : activeId
+                          ? { kind: 'view', activeId, openChat: false }
+                          : undefined,
+                  })
+                }
+                className="mt-2.5 h-9 px-4 bg-primary text-onPrimary text-xs font-semibold gm3-pill"
+              >
+                {copy.reconnectSession}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSessionExpired(false)}
+              aria-label="Dismiss"
+              className="w-9 h-9 rounded-full text-secondary hover:text-ink hover:bg-surface-highest flex items-center justify-center shrink-0"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Error alert toast with Retry */}
-      {error && (
+      {error && !sessionExpired && (
         <div
           role="alert"
           className="absolute top-[calc(4.5rem+env(safe-area-inset-top,0px))] left-4 right-4 max-w-md mx-auto z-50 tonal-popover ring-1 ring-inset ring-error/45 p-4 rounded-[20px] animate-card-enter pointer-events-auto"
@@ -558,11 +778,13 @@ const App: React.FC = () => {
       {/* Immersive Live Tutor Split Studio */}
       {conversationOpen && result && (
         <ConversationPanel
+          activeId={activeId}
           result={result}
           imageSrc={frozenImage}
           liveModel={liveModel}
           targetLang={targetLang}
           voice={tutorVoice}
+          sessionExpired={sessionExpired}
           initialPrompt={initialTutorPrompt}
           onClose={() => setConversationOpen(false)}
         />

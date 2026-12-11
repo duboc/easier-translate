@@ -20,8 +20,9 @@ const app = express();
 
 app.use(cors({
   origin: config.allowedOrigins,
+  credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type'],
+  allowedHeaders: ['Content-Type', 'X-Requested-With'],
 }));
 
 app.use(express.json({ limit: '50mb' }));
@@ -35,6 +36,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.get('/health', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.json({ status: 'ok' });
 });
 
@@ -55,8 +57,17 @@ app.use(errorHandler);
 
 // In production, serve the built frontend from dist/
 const distPath = path.resolve(__dirname, '..', 'dist');
-app.use(express.static(distPath));
+app.use(
+  express.static(distPath, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  })
+);
 app.get('*', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(distPath, 'index.html'));
 });
 

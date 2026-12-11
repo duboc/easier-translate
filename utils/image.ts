@@ -38,7 +38,9 @@ export function fileToDataUrl(file: File): Promise<string> {
 export function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    if (!src.startsWith('data:')) {
+    const isSameOrigin =
+      src.startsWith('/') || (typeof window !== 'undefined' && src.startsWith(window.location.origin));
+    if (!src.startsWith('data:') && !isSameOrigin) {
       img.crossOrigin = 'anonymous';
     }
     img.onload = () => resolve(img);

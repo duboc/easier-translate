@@ -1,3 +1,5 @@
+import { isIapAuthFailure, markSessionHealthy, notifySessionExpired } from '../services/iapSession';
+
 // Lightweight Japanese pronunciation playback via /api/tts with Web Speech fallback.
 
 let activeAudio: HTMLAudioElement | null = null;
@@ -25,10 +27,20 @@ export async function playJapaneseAudio(text: string): Promise<void> {
     if (!url) {
       const resp = await fetch('/api/tts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        redirect: 'manual',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ text: clean }),
       });
+      if (isIapAuthFailure(resp)) {
+        notifySessionExpired();
+        throw new Error('IAP session expired');
+      }
       if (!resp.ok) throw new Error(`TTS HTTP ${resp.status}`);
+      markSessionHealthy();
       const blob = await resp.blob();
       url = URL.createObjectURL(blob);
       blobUrlCache.set(clean, url);

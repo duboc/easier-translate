@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LiveModelChoice, TargetLang, TutorVoice } from '../types';
+import { checkIapSession } from '../services/iapSession';
 import {
   arrayBufferToBase64,
   base64ToUint8Array,
@@ -171,6 +172,7 @@ interface UseConversationReturn {
   isMuted: boolean;
   micError: string | null;
   error: string | null;
+  sessionExpired: boolean;
   connect: (opts: ConnectOptions) => Promise<void>;
   reconnect: () => Promise<void>;
   disconnect: () => void;
@@ -197,6 +199,7 @@ export function useConversation(): UseConversationReturn {
   const [isThinking, setIsThinking] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
 
   const onTranscriptRef = useRef<TranscriptCb | null>(null);
@@ -352,7 +355,7 @@ export function useConversation(): UseConversationReturn {
 
       if (ctx.audioWorklet) {
         try {
-          await ctx.audioWorklet.addModule('/pcm-worklet.js');
+          await ctx.audioWorklet.addModule('/pcm-worklet.js', { credentials: 'include' });
           const worklet = new AudioWorkletNode(ctx, 'pcm16-downsampler');
           worklet.port.onmessage = (ev) => {
             if (ev.data instanceof ArrayBuffer) sendPcmBytes(ev.data);
@@ -427,10 +430,19 @@ export function useConversation(): UseConversationReturn {
       manualDisconnectRef.current = false;
       lastOptsRef.current = opts;
       setError(null);
+      setSessionExpired(false);
       setStatus(isResume ? 'reconnecting' : 'connecting');
 
       closeSocketOnly();
       unlockOutputAudio();
+
+      // Verify IAP cookie before WS upgrade so an expired cookie doesn't surface as a cryptic socket failure.
+      const sessionOk = await checkIapSession();
+      if (!sessionOk) {
+        setSessionExpired(true);
+        setStatus('disconnected');
+        return;
+      }
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${window.location.host}/ws/live`);
@@ -602,10 +614,21 @@ export function useConversation(): UseConversationReturn {
         };
 
         ws.onerror = () => {
-          setError('Connection error');
           if (!settled) {
             settled = true;
+            checkIapSession()
+              .then((ok) => {
+                if (!ok) {
+                  setSessionExpired(true);
+                  setError(null);
+                } else {
+                  setError('Connection error');
+                }
+              })
+              .catch(() => setError('Connection error'));
             reject(new Error('WebSocket failed'));
+          } else {
+            setError('Connection error');
           }
         };
 
@@ -629,7 +652,9 @@ export function useConversation(): UseConversationReturn {
         };
       }).catch((err: any) => {
         if (!manualDisconnectRef.current) {
-          setError(err?.message || 'Failed to connect');
+          if (err?.message !== 'WebSocket failed') {
+            setError(err?.message || 'Failed to connect');
+          }
           setStatus('disconnected');
         }
       });
@@ -724,6 +749,7 @@ export function useConversation(): UseConversationReturn {
     isMuted,
     micError,
     error,
+    sessionExpired,
     connect,
     reconnect,
     disconnect: cleanup,

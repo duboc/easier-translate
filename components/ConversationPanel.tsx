@@ -19,14 +19,17 @@ import { VoiceWaveform } from './VoiceWaveform';
 import { cropBoxFromImage, downscaleDataUrl, fileToDataUrl, imageUrlToBase64, stripDataUrl } from '../utils/image';
 import { playJapaneseAudio } from '../utils/tts';
 import { resolveStudyContext, TranslatedContextEntry } from '../utils/studyContext';
+import { triggerIapReload, tryPopupSessionRefresh } from '../services/iapSession';
 import { t } from '../utils/i18n';
 
 interface ConversationPanelProps {
+  activeId?: string | null;
   result: TranslationResult;
   imageSrc: string | null;
   liveModel: LiveModelChoice | null;
   targetLang: TargetLang;
   voice: TutorVoice;
+  sessionExpired?: boolean;
   initialPrompt?: { label?: string; text: string; region?: DetectedRegion } | null;
   onClose: () => void;
 }
@@ -135,11 +138,13 @@ function normalizeBox(raw: unknown): [number, number, number, number] | null {
 const VALID_STUDY_CARD_KINDS = new Set<StudyCardKind>(['breakdown', 'grammar', 'dialogue', 'quiz']);
 
 export const ConversationPanel: React.FC<ConversationPanelProps> = ({
+  activeId,
   result,
   imageSrc,
   liveModel,
   targetLang,
   voice,
+  sessionExpired: globalSessionExpired = false,
   initialPrompt,
   onClose,
 }) => {
@@ -155,6 +160,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [usedPromptLabels, setUsedPromptLabels] = useState<string[]>([]);
   const [playingJp, setPlayingJp] = useState<string | null>(null);
+  const [isRefreshingSession, setIsRefreshingSession] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -186,6 +192,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
     isMuted,
     micError,
     error,
+    sessionExpired: hookSessionExpired,
     connect,
     reconnect,
     disconnect,
@@ -641,19 +648,24 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
     [copy.snapNewPhoto, isConnected, sendImageTurn, targetLang]
   );
 
-  useEffect(() => {
-    if (!photoMenuOpen && stageMode !== 'expanded') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (photoMenuOpen) {
-        setPhotoMenuOpen(false);
-      } else if (stageMode === 'expanded') {
-        setStageMode('compact');
+  const isSessionExpired = hookSessionExpired || globalSessionExpired;
+
+  const handleReconnectSession = useCallback(async () => {
+    setIsRefreshingSession(true);
+    try {
+      const refreshed = await tryPopupSessionRefresh();
+      if (refreshed) {
+        await reconnect();
+        return;
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [photoMenuOpen, stageMode]);
+      triggerIapReload({
+        force: true,
+        pendingState: { kind: 'view', activeId: activeId ?? null, openChat: true },
+      });
+    } finally {
+      setIsRefreshingSession(false);
+    }
+  }, [activeId, reconnect]);
 
   const livePresenceLabel =
     status === 'disconnected'
@@ -911,18 +923,35 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
             </div>
           )}
 
-          {/* Reconnect / Error Alert Strip */}
-          {(status === 'disconnected' || error || micError) && (
+          {/* Reconnect / Session / Error Alert Strip */}
+          {(isSessionExpired || status === 'disconnected' || error || micError) && (
             <div className="relative z-10 px-4 py-2.5 bg-error-container/80 border-b border-error/25 flex items-center justify-between gap-3 shrink-0">
-              <p className="text-xs text-error truncate">{micError || error || copy.liveDisconnected}</p>
-              {status === 'disconnected' && (
+              <p className="text-xs text-error truncate">
+                {isSessionExpired
+                  ? isRefreshingSession
+                    ? copy.refreshingSession
+                    : copy.sessionExpiredBody
+                  : micError || error || copy.liveDisconnected}
+              </p>
+              {isSessionExpired ? (
                 <button
                   type="button"
-                  onClick={() => reconnect()}
-                  className="h-8 px-3.5 bg-primary text-onPrimary text-xs font-semibold shrink-0 gm3-pill"
+                  disabled={isRefreshingSession}
+                  onClick={handleReconnectSession}
+                  className="h-8 px-3.5 bg-primary text-onPrimary text-xs font-semibold shrink-0 disabled:opacity-50 gm3-pill"
                 >
-                  {copy.reconnect}
+                  {copy.reconnectSession}
                 </button>
+              ) : (
+                status === 'disconnected' && (
+                  <button
+                    type="button"
+                    onClick={() => reconnect()}
+                    className="h-8 px-3.5 bg-primary text-onPrimary text-xs font-semibold shrink-0 gm3-pill"
+                  >
+                    {copy.reconnect}
+                  </button>
+                )
               )}
             </div>
           )}
